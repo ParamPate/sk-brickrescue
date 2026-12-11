@@ -117,9 +117,14 @@ test("scanned bricks with long names never overflow the page horizontally (FIND-
   });
   await enterScanner(page);
 
-  // One tap queues every piece the fake camera frame shows, each answered with a new part.
-  await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
-  await expect.poll(() => page.locator(".found-item-card").count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
+  // A tap queues every piece the moving fake frame shows (sometimes just one), each answered with a new part.
+  const cards = page.locator(".found-item-card");
+  for (let tap = 0; tap < 8 && (await cards.count()) < 4; tap++) {
+    const before = await cards.count();
+    await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
+    await expect.poll(() => cards.count(), { timeout: 10_000 }).toBeGreaterThan(before);
+  }
+  expect(await cards.count()).toBeGreaterThanOrEqual(4);
 
   // The mobile frame must fit the viewport and the page must not scroll sideways,
   // even though the shelf itself scrolls horizontally internally.
