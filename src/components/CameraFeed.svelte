@@ -176,7 +176,7 @@
   // Split one photo into piece crops and queue them. Identification runs in the
   // background (several pieces at once), so the next photo can be prepared
   // immediately.
-  // Returns how many pieces were queued (0 = the whole image went as one piece).
+  // Returns the queued pieces; callers may await them, photo uploads don't so the next photo can start.
   async function prepareCanvas(canvas: HTMLCanvasElement, name: string, lookup: RgbLookupEntry[]) {
     const { parts, width, height } = detectPieces(canvas);
     const stem = fileStem(name);
@@ -190,8 +190,7 @@
       sampleCtx?.drawImage(canvas, 0, 0, 64, 64);
       if (sampleCtx) scannedColors = analyzeDominantColors(sampleCtx.getImageData(0, 0, 64, 64).data, lookup);
       const blob = await canvasToBlob(canvas, CROP_JPEG_QUALITY);
-      addPiece({ image: `${stem}.jpg`, blob, fallbackColor: estimateImageColor(canvas) });
-      return 0;
+      return [addPiece({ image: `${stem}.jpg`, blob, fallbackColor: estimateImageColor(canvas) })];
     }
 
     const preview = canvasToBlob(canvas, PREVIEW_JPEG_QUALITY);
@@ -226,16 +225,14 @@
       cropCtx.drawImage(canvas, left, top, crop.width, crop.height, 0, 0, crop.width, crop.height);
       return canvasToBlob(crop, CROP_JPEG_QUALITY);
     }));
-    for (const [index, part] of parts.entries()) {
+    return parts.map((part, index) =>
       addPiece({
         image: `${stem}_piece${String(index + 1).padStart(2, "0")}.jpg`,
         blob: crops[index],
         photoId,
         box: index + 1,
         fallbackColor: estimateColor(part.pixels)
-      });
-    }
-    return parts.length;
+      }));
   }
 
   async function scanFiles(files: File[]) {
@@ -297,7 +294,13 @@
       // Same path as an uploaded photo: every separate piece in the frame is queued.
       const found = await prepareCanvas(canvas, `capture_${String(++captureCount).padStart(3, "0")}.jpg`,
         colorRgbLookup.length ? colorRgbLookup : buildRgbLookup(await loadColors()));
-      showScanFeedback(found ? `Found ${found} piece${found === 1 ? "" : "s"}. Identifying…` : "Identifying…");
+      showScanFeedback(`Identifying ${found.length} piece${found.length === 1 ? "" : "s"}…`);
+      const records = await Promise.all(found);
+      const recognized = records.filter((r) => r.status === "done" && r.row);
+      if (records.every((r) => r.status === "failed")) showScanFeedback("Scan failed. Check your connection and try again.");
+      else if (!recognized.length) showScanFeedback("No part recognized. Try a close-up of one brick.");
+      else if (records.length === 1) showScanFeedback(`${recognized[0].row!["Part Name"]} · ${recognized[0].row!["LEGO Color"]}`);
+      else showScanFeedback(`Recognized ${recognized.length} of ${records.length} pieces.`);
     } catch (err) {
       console.error("Error during image capture:", err);
       showScanFeedback("Scan failed. Try again.");

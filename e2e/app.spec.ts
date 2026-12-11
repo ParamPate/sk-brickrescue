@@ -92,7 +92,7 @@ test("New batch clears search progress", async ({ page }) => {
   await enterScanner(page);
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
-  await expect(page.locator(".found-item-card")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.locator(".found-item-card").first()).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("button", { name: "New batch" }).click();
   await page.getByRole("button", { name: "Discard and start new" }).click();
@@ -116,10 +116,9 @@ test("scanned bricks with long names never overflow the page horizontally (FIND-
   });
   await enterScanner(page);
 
-  for (let i = 1; i <= 4; i++) {
-    await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
-    await expect(page.locator(".found-item-card")).toHaveCount(i, { timeout: 10_000 });
-  }
+  // One tap queues every piece the fake camera frame shows, each answered with a new part.
+  await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
+  await expect.poll(() => page.locator(".found-item-card").count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(4);
 
   // The mobile frame must fit the viewport and the page must not scroll sideways,
   // even though the shelf itself scrolls horizontally internally.
