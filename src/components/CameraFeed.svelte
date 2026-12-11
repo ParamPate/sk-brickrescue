@@ -176,10 +176,10 @@
   // Split one photo into piece crops and queue them. Identification runs in the
   // background (several pieces at once), so the next photo can be prepared
   // immediately.
-  async function preparePhoto(file: File, lookup: RgbLookupEntry[]) {
-    const canvas = await fileToCanvas(file);
+  // Returns how many pieces were queued (0 = the whole image went as one piece).
+  async function prepareCanvas(canvas: HTMLCanvasElement, name: string, lookup: RgbLookupEntry[]) {
     const { parts, width, height } = detectPieces(canvas);
-    const stem = fileStem(file.name);
+    const stem = fileStem(name);
 
     if (parts.length === 0) {
       // A close-up of one piece (or nothing separable): send the whole image.
@@ -191,11 +191,11 @@
       if (sampleCtx) scannedColors = analyzeDominantColors(sampleCtx.getImageData(0, 0, 64, 64).data, lookup);
       const blob = await canvasToBlob(canvas, CROP_JPEG_QUALITY);
       addPiece({ image: `${stem}.jpg`, blob, fallbackColor: estimateImageColor(canvas) });
-      return;
+      return 0;
     }
 
     const preview = canvasToBlob(canvas, PREVIEW_JPEG_QUALITY);
-    const photoId = addPhoto(file.name, await preview, parts.map((part) => ({
+    const photoId = addPhoto(name, await preview, parts.map((part) => ({
       left: part.left / width * 100,
       top: part.top / height * 100,
       width: (part.right - part.left + 1) / width * 100,
@@ -235,6 +235,7 @@
         fallbackColor: estimateColor(part.pixels)
       });
     }
+    return parts.length;
   }
 
   async function scanFiles(files: File[]) {
@@ -252,7 +253,7 @@
     for (const [index, file] of images.entries()) {
       preparing = images.length > 1 ? `Preparing photo ${index + 1} of ${images.length}…` : "Finding pieces…";
       try {
-        await preparePhoto(file, lookup);
+        await prepareCanvas(await fileToCanvas(file), file.name, lookup);
       } catch (err) {
         console.error(`Could not read ${file.name}:`, err);
         failed++;
@@ -293,14 +294,10 @@
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Could not get 2D context from canvas");
       ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-      const record = await addPiece({
-        image: `capture_${String(++captureCount).padStart(3, "0")}.jpg`,
-        blob: await canvasToBlob(canvas, CROP_JPEG_QUALITY),
-        fallbackColor: estimateImageColor(canvas)
-      });
-      if (record.status === "nomatch") showScanFeedback("No part recognized. Try a close-up of one brick.");
-      else if (record.status === "failed") showScanFeedback("Scan failed. Check your connection and try again.");
-      else if (record.row) showScanFeedback(`${record.row["Part Name"]} · ${record.row["LEGO Color"]}`);
+      // Same path as an uploaded photo: every separate piece in the frame is queued.
+      const found = await prepareCanvas(canvas, `capture_${String(++captureCount).padStart(3, "0")}.jpg`,
+        colorRgbLookup.length ? colorRgbLookup : buildRgbLookup(await loadColors()));
+      showScanFeedback(found ? `Found ${found} piece${found === 1 ? "" : "s"}. Identifying…` : "Identifying…");
     } catch (err) {
       console.error("Error during image capture:", err);
       showScanFeedback("Scan failed. Try again.");

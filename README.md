@@ -52,7 +52,7 @@ VITE_REBRICKABLE_API_KEY=your_key
 
 ## How the scan works
 
-- **Find pieces.** The browser uses brightness and saturation to pick out foreground pixels, groups connected pixels, and crops the resulting regions. Touching pieces can land in the same box, and pale pieces can blend into the background.
+- **Find pieces.** On a pale surface the browser marks dark or saturated pixels as foreground. On a dark table it compares each pixel with the table around it instead, which also ignores soft shadows. It then groups connected pixels and crops each region. Uploaded photos and live camera taps both go through this step, so one tap can scan several pieces. Touching pieces can land in the same box, and pale pieces can blend into a white background.
 - **Identify parts and colors.** Up to four pieces are sent at once to Brickognize's search endpoint, which returns BrickLink part and color IDs with confidences. Browsers cannot call that endpoint directly, so it goes through a same-origin proxy: `/api/brickognize` (and `/api/bricklink-colors` for part color lists) are proxied by Vite in development and by the rewrites in `vercel.json` in production. On a host without those rewrites the app falls back to Brickognize's public parts endpoint and estimates color in the browser.
 - **Rank sets.** The browser compares the scanned pieces with every set's full Rebrickable inventory, ignoring color (recognition reads shapes far better than colors). Mold variants, prints and alternates count as the same part, rarer parts weigh more, and quantities are capped at what each set holds. The score combines how much of your pile the set contains with how much of the set you found, so a big set does not win just by containing common pins.
 
