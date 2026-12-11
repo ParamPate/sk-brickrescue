@@ -41,9 +41,10 @@ test("tap-to-scan adds the recognized part to the Found Shelf and populates the 
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
 
-  // Recognized part lands on the Found Shelf with its catalogue name
-  await expect(page.locator(".found-item-card")).toHaveCount(1, { timeout: 10_000 });
-  await expect(page.locator(".found-item-name")).toHaveText("Brick 2 x 4");
+  // Recognized part lands on the Found Shelf with its catalogue name. A tap scans every piece
+  // in the fake frame; estimated colors can split them into more than one card.
+  await expect(page.locator(".found-item-card").first()).toBeVisible({ timeout: 10_000 });
+  for (const name of await page.locator(".found-item-name").allInnerTexts()) expect(name).toBe("Brick 2 x 4");
 
   // Set Radar shows at most the top 3 matches once the catalog index is loaded
   await expect(page.locator(".radar-set-card").first()).toBeVisible({ timeout: 20_000 });
