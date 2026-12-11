@@ -93,7 +93,8 @@ export function parseBrickognizeResponse(data: unknown): Recognition {
     detectedItems: first ? detected.length : items.length ? 1 : 0,
     boundingBoxScore: box ? asScore(box.score) : null,
     candidates: items
-      .filter((item) => asString(item.id) && typeof item.name === "string")
+      // Brickognize dropped `id` from internal-search candidates in Dec 2026; the BrickLink entry carries the part number.
+      .filter((item) => (asString(item.id) || asString(bricklinkEntry(item.external_items)?.external_id)) && typeof item.name === "string")
       .map(parseCandidate),
     raw: data
   };
