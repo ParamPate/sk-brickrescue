@@ -36,6 +36,13 @@ describe("parseBrickognizeResponse", () => {
     expect(recognition.candidates[1].partId).toBe("3623");
   });
 
+  it("accepts candidates without an id (current internal endpoint)", () => {
+    const recognition = parseBrickognizeResponse({ detected_items: [{ candidate_items: [{ type: "part", name: "Technic, Liftarm, Modified Frame Thick 5 x 7 Open Center",
+      external_items: [{ catalog_name: "bricklink", external_id: "64179", name: "Technic, Liftarm, Modified Frame Thick 5 x 7 Open Center" }], score: 0.85,
+      candidate_colors: [{ name: "Black", external_colors: [{ catalog_name: "bricklink", external_id: "11", name: "Black" }], score: 0.74 }] }] }] });
+    expect(recognition.candidates[0]).toMatchObject({ partId: "64179", colors: [{ name: "Black", colorId: "11" }] });
+  });
+
   it("reads the public predict endpoint format", () => {
     const recognition = parseBrickognizeResponse({ listing_id: "abc", items: [{ id: "3001", name: "Brick 2 x 4", score: 0.9, img_url: "https://x/3001.png" }] });
     expect(recognition.candidates[0]).toMatchObject({ partId: "3001", score: 90, imageUrl: "https://x/3001.png", colors: [] });
