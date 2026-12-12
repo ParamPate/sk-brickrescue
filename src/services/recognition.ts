@@ -1,4 +1,4 @@
-import { BL_COLORS, blColor, blColorByName, catalogUrl, referenceImageUrl, REVIEW_COLOR_IDS } from "./bricklink";
+import { blColor, blColorByName, catalogUrl, referenceImageUrl, REVIEW_COLOR_IDS } from "./bricklink";
 import { resolveColor } from "./catalog.svelte";
 
 // Port of the desktop app's recognition backend (part recognition/src/main.py).
@@ -306,5 +306,3 @@ export function buildManualRow(image: string, partId: string, partName: string, 
     "Photo Box": ""
   });
 }
-
-export const ALL_BL_COLOR_IDS = BL_COLORS.map((color) => color.id);

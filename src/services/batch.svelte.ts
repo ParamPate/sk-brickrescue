@@ -358,8 +358,6 @@ export function clearBatch() {
 }
 
 export const getRawResponse = (id: string) => rawResponses.get(id);
-export const getCropBlob = (id: string) => cropBlobs.get(id);
-export const getFallbackColor = (id: string) => fallbackColors.get(id) ?? null;
 
 // Batch counters (gui.py update_batch_summary).
 export function summarize(records: PieceRecord[]) {
