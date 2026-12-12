@@ -251,6 +251,20 @@ export function retryPiece(id: string) {
   pump();
 }
 
+// Drop every piece still waiting; up to CONCURRENCY in-flight requests finish normally.
+// Stopped pieces are marked failed, so "Retry failed" resumes them.
+export function stopQueue(): number {
+  const stopped = queue.splice(0);
+  for (const id of stopped) {
+    const record = find(id);
+    if (!record) continue;
+    record.status = "failed";
+    record.error = "Stopped before identification.";
+    settle(id);
+  }
+  return stopped.length;
+}
+
 export function retryAllFailed() {
   for (const record of batch.records) if (record.status === "failed") retryPiece(record.id);
 }

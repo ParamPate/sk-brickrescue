@@ -2,7 +2,7 @@
   import type { ScannedColorInput } from "../services/types";
   import { loadColors, resolveColor } from "../services/catalog.svelte";
   import { buildRgbLookup, analyzeDominantColors, sameDominantColors, type RgbLookupEntry } from "../services/colorAnalyzer";
-  import { addPhoto, addPiece, batch } from "../services/batch.svelte";
+  import { addPhoto, addPiece, batch, stopQueue } from "../services/batch.svelte";
   import { estimateColor } from "../services/recognition";
   import { canvasToBlob, detectPieces, estimateImageColor, fileStem, fileToCanvas } from "../services/imageTools";
 
@@ -41,6 +41,7 @@
   let cameraError = $state<string | null>(null);
   let isFrozen = $state<boolean>(false);
   let preparing = $state("");
+  let stopRequested = false;
   let showFlash = $state<boolean>(false);
   let tapPosition = $state<{ x: number; y: number } | null>(null);
   let activeStream = $state<MediaStream | null>(null);
@@ -247,7 +248,9 @@
     scanFeedback = null;
     const lookup = buildRgbLookup(await loadColors());
     let failed = 0;
+    stopRequested = false;
     for (const [index, file] of images.entries()) {
+      if (stopRequested) break;
       preparing = images.length > 1 ? `Preparing photo ${index + 1} of ${images.length}…` : "Finding pieces…";
       try {
         await prepareCanvas(await fileToCanvas(file), file.name, lookup);
@@ -258,6 +261,14 @@
     }
     preparing = "";
     if (failed) showScanFeedback(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
+  }
+
+  let scanning = $derived(!!preparing || batch.records.some((r) => r.status === "queued" || r.status === "processing"));
+
+  function stopScan() {
+    stopRequested = true;
+    const stopped = stopQueue();
+    showScanFeedback(`Stopped. ${stopped} waiting piece${stopped === 1 ? "" : "s"} skipped; use Retry failed to resume.`);
   }
 
   function onFilesChosen(event: Event) {
@@ -340,6 +351,9 @@
       <button class="camera-button" onclick={() => { isCameraRequested = true; }}>Start Camera</button>
     {:else}
       <button class="camera-button" onclick={() => { isCameraRequested = false; }}>Stop Camera</button>
+    {/if}
+    {#if scanning}
+      <button class="camera-button stop-button" onclick={stopScan}>Stop</button>
     {/if}
     <p>Select one or more photos. Spread pieces apart on a plain, light surface, or use close-ups of single pieces. Brickognize receives images of the pieces for identification.</p>
     {#if !streamActive}
@@ -491,6 +505,11 @@
 
   .photo-scan .activate-camera-btn {
     margin-top: 0;
+  }
+
+  .camera-button.stop-button {
+    color: #b42318;
+    border-color: #b42318;
   }
 
   .camera-button {
