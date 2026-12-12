@@ -173,6 +173,14 @@ async function identify(id: string) {
     }
     const current = find(id);
     if (!current) return; // removed while identifying
+    if (!recognition.candidates.length && recognition.dropped) {
+      // Candidates came back but none parsed: the reply format changed, so this is not a "No match".
+      console.error("Unexpected Brickognize response:", recognition.raw);
+      current.status = "failed";
+      current.error = "Unexpected Brickognize response.";
+      settle(id);
+      return;
+    }
     rawResponses.set(id, recognition.raw);
     current.cached = !!saved;
     current.isNew = !saved;
