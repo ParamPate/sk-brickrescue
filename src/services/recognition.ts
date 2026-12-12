@@ -115,9 +115,10 @@ export async function recognizeImage(image: Blob, filename = "scan.jpg"): Promis
     const res = await post(PROXY_URL, image, filename);
     const isJson = res.headers.get("content-type")?.includes("json");
     if (res.ok && isJson) return parseBrickognizeResponse(await res.json());
-    // A JSON error came from Brickognize itself; 404/405/HTML means this host
-    // has no proxy, so switch to the public endpoint for the rest of the session.
-    if (isJson && res.status !== 404 && res.status !== 405) {
+    // Only a non-JSON 404/405 means this host has no proxy; then switch to the
+    // public endpoint for the rest of the session. Anything else (a 502 page,
+    // a JSON error) is a failed request the piece can retry.
+    if (isJson || (res.status !== 404 && res.status !== 405)) {
       throw new Error(`Brickognize returned HTTP ${res.status}`);
     }
     proxyUnavailable = true;
