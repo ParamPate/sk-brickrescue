@@ -317,6 +317,12 @@ export function removePieces(ids: string[]) {
     rawResponses.delete(id);
     fallbackColors.delete(id);
     idbDelete(`crop:${id}`);
+    const queued = queue.indexOf(id);
+    if (queued >= 0) queue.splice(queued, 1);
+    // Release anyone awaiting this piece (a camera tap waits for all its pieces).
+    const resolve = waiters.get(id);
+    waiters.delete(id);
+    if (record && resolve) resolve({ ...record, status: "failed" });
   }
   batch.records = batch.records.filter((record) => !remove.has(record.id));
   scheduleSave();
