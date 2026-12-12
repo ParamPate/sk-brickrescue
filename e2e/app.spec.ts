@@ -199,3 +199,34 @@ test("verify a set: search, load the part list and filter the live report", asyn
   await firstRow.getByRole("button", { name: "One more" }).click();
   await expect(page.locator(".verify-tab.tab-missing strong")).not.toHaveText(before);
 });
+
+test("Stop skips the pieces still waiting for identification", async ({ page }) => {
+  // Slow Brickognize so most of the folder is still queued when Stop is pressed.
+  await page.route(BRICKOGNIZE, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.fulfill({ json: { items: [SCANNED_PART] } }).catch(() => {});
+  });
+  await page.goto("/");
+  // Six photos, each a white sheet with six separate colored pieces.
+  const photos = await page.evaluate(() => Array.from({ length: 6 }, () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 600;
+    canvas.height = 400;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 600, 400);
+    ctx.fillStyle = "#c91a09";
+    for (let i = 0; i < 6; i++) ctx.fillRect(40 + (i % 3) * 190, 60 + Math.floor(i / 3) * 180, 80, 60);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }));
+  // Same scan path as Add Folder (Playwright needs a real directory for the folder input).
+  await page.locator('.photo-scan input[type="file"]:not([webkitdirectory])').setInputFiles(photos.map((data, i) => ({
+    name: `photo${i + 1}.png`, mimeType: "image/png", buffer: Buffer.from(data, "base64")
+  })));
+
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await stop.click();
+  await expect(page.locator(".photo-scan [role=status]")).toContainText("Stopped.");
+  await expect(stop).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Retry failed" })).toBeVisible();
+});
