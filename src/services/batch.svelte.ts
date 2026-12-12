@@ -89,9 +89,9 @@ export function uniqueImageName(name: string): string {
 // --- Persistence ---
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
+// Throttle, not debounce: pieces settle faster than SAVE_DELAY_MS during a scan.
 export function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, SAVE_DELAY_MS);
+  if (!saveTimer) saveTimer = setTimeout(save, SAVE_DELAY_MS);
 }
 
 function save() {
