@@ -48,6 +48,13 @@ describe("parseBrickognizeResponse", () => {
     expect(recognition.candidates[0]).toMatchObject({ partId: "3001", score: 90, imageUrl: "https://x/3001.png", colors: [] });
   });
 
+  it("counts candidates it could not parse", () => {
+    const recognition = parseBrickognizeResponse({ detected_items: [{ candidate_items: [{ type: "part", score: 0.9 }, { name: "Brick 2 x 4", score: 0.8 }] }] });
+    expect(recognition.candidates).toEqual([]);
+    expect(recognition.dropped).toBe(2);
+    expect(parseBrickognizeResponse(INTERNAL_RESPONSE).dropped).toBe(0);
+  });
+
   it("tolerates garbage", () => {
     expect(parseBrickognizeResponse(null).candidates).toEqual([]);
     expect(parseBrickognizeResponse({ detected_items: "x" }).candidates).toEqual([]);
