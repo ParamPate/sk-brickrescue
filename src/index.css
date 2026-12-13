@@ -1167,19 +1167,6 @@ body {
   cursor: pointer;
 }
 
-.inspection-image {
-  display: grid;
-  place-items: center;
-  background: var(--bg-dark);
-  border-radius: var(--radius-sm);
-}
-
-.inspection-crop {
-  width: 100%;
-  height: min(58dvh, 480px);
-  object-fit: contain;
-}
-
 .found-item-main {
   flex: 1;
   min-width: 0;
@@ -1228,15 +1215,6 @@ body {
   cursor: default;
 }
 
-.inspection-colors {
-  margin-top: 8px;
-}
-
-.inspection-colors summary {
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-
 .color-swatch {
   display: inline-block;
   width: 12px;
@@ -1245,36 +1223,6 @@ body {
   margin-inline: 4px;
   border: 1px solid #6a7d6b;
   border-radius: 2px;
-}
-
-.inspection-colors ul {
-  max-height: 180px;
-  overflow-y: auto;
-  list-style: none;
-  margin-top: 6px;
-  border: 1px solid var(--border-glass);
-  border-radius: var(--radius-sm);
-}
-
-.part-inspection .inspection-colors li button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  text-align: left;
-}
-
-.inspection-colors li button[aria-pressed="true"],
-.inspection-colors li button:hover {
-  background: var(--bg-dark);
-}
-
-.inspection-result-link {
-  color: var(--primary);
-  font-size: 0.9rem;
-  font-weight: 700;
 }
 
 /* ---------- Recognition review (port of the desktop review workflow) ---------- */
