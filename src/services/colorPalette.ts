@@ -1,8 +1,7 @@
 import type { BrickColor } from "./types";
 
-// Static fallback color palette (Rebrickable Color IDs mapped to CSS Hex and Names).
-// Used by the camera color analyzer (CameraFeed.svelte) and as an offline fallback in api.ts
-// when colors.json cannot be fetched. NOTE: this is production data, not mock/test data.
+// Fallback color palette (Rebrickable color IDs to hex and names), used by
+// catalog.svelte.ts when colors.json cannot be fetched.
 export const COLORS: Record<number, BrickColor> = {
   11: { id: 11, name: "Purple / Medium Violet", hex: "#8a3399" },
   0: { id: 0, name: "Black", hex: "#1b1b1b" },
