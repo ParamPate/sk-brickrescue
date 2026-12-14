@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { showNotice } from "../services/confirm.svelte";
   import { addImportedRows, batch, getRawResponse, retryAllFailed, summarize, type PieceRecord } from "../services/batch.svelte";
   import { blColorHex } from "../services/bricklink";
@@ -14,12 +15,16 @@
     timestamp
   } from "../services/exporters";
 
-  // The desktop app's batch list, counters, filters and file exports.
+  // The batch's one piece list: grouped by part (the shelf App passes in) or
+  // one row per piece, with counters, filters and file exports.
   interface Props {
     onOpen: (id: string, ids: string[]) => void;
     onNewBatch: () => void;
+    uniqueCount: number;
+    shelf: Snippet;
   }
-  let { onOpen, onNewBatch }: Props = $props();
+  let { onOpen, onNewBatch, uniqueCount, shelf }: Props = $props();
+  let grouped = $state(true);
 
   const FILTERS = {
     all: "All pieces",
@@ -36,6 +41,7 @@
   const needsPart = (r: PieceRecord) => r.row?.["Part Review Required"] === "Yes";
   const needsColor = (r: PieceRecord) => r.row?.["Color Review Required"] === "Yes";
   let visible = $derived(batch.records.filter((record) => {
+    if (grouped) return true;
     const done = record.status === "done";
     switch (filter) {
       case "checks": return done && (needsPart(record) || needsColor(record));
@@ -99,7 +105,7 @@
 
 <section class="results-panel" aria-labelledby="results-title">
   <header class="results-head">
-    <h2 id="results-title" class="panel-section-title">Recognition Results</h2>
+    <h2 id="results-title" class="panel-section-title">Scanned Bricks ({uniqueCount} unique · {stats.total} total)</h2>
     <div class="results-actions">
       <button type="button" class="btn" disabled={!canExport} title={canExport ? "" : "Available when results exist and processing has finished"}
         onclick={() => downloadFile(`brickognize_results_${stamp()}.csv`, buildCsv(resultRows(batch.records)), "text/csv;charset=utf-8")}>Export CSV</button>
@@ -120,7 +126,6 @@
   </header>
 
   <div class="results-stats" aria-label="Batch summary">
-    <span><strong>{stats.total}</strong> pieces</span>
     <span><strong>{stats.isNew}</strong> newly processed</span>
     <span class="good"><strong>{stats.ready}</strong> ready</span>
     <span class="good"><strong>{stats.verified}</strong> verified</span>
@@ -138,11 +143,17 @@
   {#if busy || importMessage}<p class="results-message" role="status">{busy || importMessage}</p>{/if}
 
   <div class="results-toolbar">
-    <label>Show
-      <select bind:value={filter}>
-        {#each Object.entries(FILTERS) as [value, label] (value)}<option {value}>{label}</option>{/each}
-      </select>
-    </label>
+    <div class="view-switch" role="group" aria-label="List view">
+      <button type="button" aria-pressed={grouped} onclick={() => { grouped = true; }}>By part</button>
+      <button type="button" aria-pressed={!grouped} onclick={() => { grouped = false; }}>Each piece</button>
+    </div>
+    {#if !grouped}
+      <label>Show
+        <select bind:value={filter}>
+          {#each Object.entries(FILTERS) as [value, label] (value)}<option {value}>{label}</option>{/each}
+        </select>
+      </label>
+    {/if}
     {#if stats.unidentified && batch.records.some((r) => r.status === "failed")}
       <button type="button" class="btn" onclick={retryAllFailed}>Retry failed</button>
     {/if}
@@ -150,11 +161,13 @@
       <button type="button" class="btn primary" onclick={() => {
         const first = visible.find((r) => r.status === "done" && (needsPart(r) || needsColor(r))) ?? visible[0];
         onOpen(first.id, visibleIds);
-      }}>Review {filter === "all" ? "pieces" : FILTERS[filter].toLowerCase()}</button>
+      }}>Review {grouped || filter === "all" ? "pieces" : FILTERS[filter].toLowerCase()}</button>
     {/if}
   </div>
 
-  {#if visible.length}
+  {#if grouped}
+    {@render shelf()}
+  {:else if visible.length}
     <ul class="results-list">
       {#each visible as record (record.id)}
         {@const s = status(record)}
