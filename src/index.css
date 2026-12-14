@@ -1374,6 +1374,7 @@ body {
   background: var(--bg-chrome);
   color: var(--text-secondary);
 }
+.review-dialog:focus { outline: none; }
 .review-dialog::backdrop { background: rgba(20, 32, 24, 0.55); }
 .review-dialog h2 { font-family: var(--font-heading); font-size: 1.15rem; color: var(--text-primary); }
 .review-dialog h3 { display: inline; font-family: var(--font-heading); font-size: 0.95rem; color: var(--text-primary); }
