@@ -70,7 +70,6 @@
     }
     return [...groups.values()].reverse();
   });
-  let totalPieces = $derived(foundParts.reduce((total, part) => total + part.quantity, 0));
   let selectedSetNum = $state<string | null>(null);
   let matchResults = $state<MatchResult[]>([]);
   let matchError = $state<boolean>(false);
@@ -276,9 +275,8 @@
         />
       {/key}
 
-      <!-- Found Parts Shelf -->
-      <div class="found-items-container">
-        <h2 class="panel-section-title">Scanned Bricks ({foundParts.length} unique · {totalPieces} total)</h2>
+      <!-- Pieces grouped by part and color; shown in the results panel's "By part" view -->
+      {#snippet shelf()}
         {#if foundParts.length > 0}
           <div class="found-items-list">
             {#each foundParts as part (partKey(part))}
@@ -339,7 +337,9 @@
             No bricks scanned yet. Scan a photo or tap the camera viewfinder.
           </div>
         {/if}
-      </div>
+      {/snippet}
+
+      <ResultsPanel onOpen={openReview} onNewBatch={handleNewBatch} uniqueCount={foundParts.length} {shelf} />
 
       <aside class="set-matches" aria-label="Set matches">
         {#if matchError}
@@ -355,8 +355,6 @@
           }}
         />
       </aside>
-
-      <ResultsPanel onOpen={openReview} onNewBatch={handleNewBatch} />
     </main>
     {/if}
 

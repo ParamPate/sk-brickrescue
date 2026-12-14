@@ -396,12 +396,6 @@ body {
   }
 }
 
-.found-items-container {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-}
-
 .found-items-list {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
@@ -1255,7 +1249,6 @@ body {
 .muted { color: var(--text-muted); font-size: 0.8rem; }
 
 .results-panel {
-  grid-column: 1 / -1;
   display: grid;
   gap: 12px;
   padding: 16px;
@@ -1508,7 +1501,8 @@ body {
   white-space: nowrap;
   transition: var(--transition-fast);
 }
-.view-switch button[aria-selected="true"] { background: var(--bg-elevated); color: var(--text-primary); box-shadow: var(--shadow-card); }
+.view-switch button[aria-selected="true"],
+.view-switch button[aria-pressed="true"] { background: var(--bg-elevated); color: var(--text-primary); box-shadow: var(--shadow-card); }
 
 /* ---------- Verify a set ---------- */
 .verify-page {
