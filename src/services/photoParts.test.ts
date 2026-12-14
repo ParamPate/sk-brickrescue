@@ -35,3 +35,18 @@ test("a soft shadow between touching pieces does not merge them", () => {
   expect(findPhotoParts({ data, width, height } as ImageData).map(({ left, right }) => [left, right]))
     .toEqual([[20, 39], [50, 69]]);
 });
+
+test("a close-up of one piece filling the frame is not split into its holes", () => {
+  const width = 100;
+  const height = 100;
+  // Pale paper at the edge; a red brick covers most of the frame, so the whole-frame median is red.
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const brick = x >= 8 && x < 92 && y >= 8 && y < 92;
+      const hole = (x - 30) ** 2 + (y - 50) ** 2 < 36 || (x - 70) ** 2 + (y - 50) ** 2 < 36;
+      data.set(hole ? [60, 10, 10, 255] : brick ? [200, 30, 20, 255] : [170, 170, 165, 255], (y * width + x) * 4);
+    }
+  }
+  expect(findPhotoParts({ data, width, height } as ImageData)).toEqual([]);
+});

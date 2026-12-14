@@ -9,16 +9,27 @@ const DARKER_SHARE = 0.28;
 const MIN_DARKER = 24;
 const SATURATED = 0.42;
 const CHROMA_SHIFT = 0.06; // saturated wood/cloth matches its local background's tint, a piece doesn't
+const MAX_PIECE_SHARE = 0.12;
+const BORDER_SHARE = 0.03; // background sample: this share of the shorter side along each edge
 
-// shortcut: per-channel median assumes the background covers most of the frame; sample a border ring if users fill the frame.
-export function backgroundColor({ data }: ImageData): Rgb {
+// Per-channel median of the frame, or of a thin ring along its edge: a close-up piece can fill
+// the middle, but the edge is still table.
+export function backgroundColor({ data, width, height }: ImageData, edgeOnly = false): Rgb {
+  const band = Math.max(2, Math.round(Math.min(width, height) * BORDER_SHARE));
   const histograms = [new Uint32Array(256), new Uint32Array(256), new Uint32Array(256)];
-  for (let i = 0; i < data.length; i += 4) {
-    histograms[0][data[i]]++;
-    histograms[1][data[i + 1]]++;
-    histograms[2][data[i + 2]]++;
+  let pixels = 0;
+  for (let y = 0; y < height; y++) {
+    const edgeRow = !edgeOnly || y < band || y >= height - band;
+    for (let x = 0; x < width; x++) {
+      if (!edgeRow && x >= band && x < width - band) x = width - band;
+      const i = (y * width + x) * 4;
+      histograms[0][data[i]]++;
+      histograms[1][data[i + 1]]++;
+      histograms[2][data[i + 2]]++;
+      pixels++;
+    }
   }
-  const half = data.length / 8;
+  const half = pixels / 2;
   return histograms.map((histogram) => {
     let seen = 0;
     for (let value = 0; value < 256; value++) {
@@ -132,8 +143,11 @@ const DARK_TABLE_LUMA = 120;
 
 export function findPhotoParts(image: ImageData) {
   const { data, width, height } = image;
-  const median = backgroundColor(image);
-  const dark = luma(...median) < DARK_TABLE_LUMA;
+  // A close-up piece can fill the middle of the frame, and paper on a table leaves dark edges: pale if either is.
+  const edge = backgroundColor(image, true);
+  const frame = backgroundColor(image);
+  const table = luma(...edge) > luma(...frame) ? edge : frame;
+  const dark = luma(...table) < DARK_TABLE_LUMA;
   const local = dark ? pieceFreeBackground(image) : null;
   let solid: Uint8Array, mask: Uint8Array;
   if (local) {
@@ -148,6 +162,9 @@ export function findPhotoParts(image: ImageData) {
   const minShare = dark ? 0.0002 : 0.0004;
 
   const parts = [];
+  // Pale all round the edge, a region too big to be a piece is a close-up piece (not shadow or table around paper).
+  const closeUp = !local && luma(...edge) >= DARK_TABLE_LUMA;
+  let closeUpPiece = false;
   const queue = new Int32Array(mask.length);
   for (let start = 0; start < mask.length; start++) {
     if (!mask[start]) continue;
@@ -175,8 +192,11 @@ export function findPhotoParts(image: ImageData) {
       if (y < height - 1) enqueue(index + width);
     }
     // Too small = noise; too large = a lit patch of table, not a piece.
-    if (count < mask.length * minShare || count > mask.length * 0.12 || left === 0 || top === 0 ||
-      right === width - 1 || bottom === height - 1) continue;
+    if (count < mask.length * minShare || count > mask.length * MAX_PIECE_SHARE || left === 0 || top === 0 ||
+      right === width - 1 || bottom === height - 1) {
+      if (closeUp && count > mask.length * MAX_PIECE_SHARE) closeUpPiece = true;
+      continue;
+    }
 
     // Only pixels the detector actually saw as plastic; closing-filled ones are background-blended.
     let kept = 0;
@@ -188,8 +208,10 @@ export function findPhotoParts(image: ImageData) {
     }
     // Background around the piece, for white balance under uneven light.
     const center = (Math.round((top + bottom) / 2) * width + Math.round((left + right) / 2)) * 3;
-    const background: Rgb = local ? [local[center], local[center + 1], local[center + 2]] : median;
+    const background: Rgb = local ? [local[center], local[center + 1], local[center + 2]] : table;
     parts.push({ left, top, right, bottom, pixels: pixels.subarray(0, kept * 4), background });
   }
-  return parts;
+  // A region too big to be a piece on a pale-edged photo means one piece fills the frame: its holes,
+  // glare and edge slivers aren't pieces, so the caller sends the whole image.
+  return closeUpPiece ? [] : parts;
 }
