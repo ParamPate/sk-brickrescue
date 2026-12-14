@@ -177,8 +177,9 @@ describe("BrickLink helpers", () => {
     expect(blToRbColorId("99999")).toBe(-1);
   });
 
-  it("extracts color IDs from a catalog color page", () => {
-    const html = '<img src="//img.bricklink.com/ItemImage/PN/11/3023.png"><img src="/ItemImage/PN/5/3023.png?x"><img src="/ItemImage/PN/7/30230.png">';
+  it("extracts color IDs from a catalog color images page", () => {
+    const record = (part: string | null, color: number) => `{"idItem":530,"typeItem":"P","strItemNoFull":${part === null ? "null" : `"${part}"`},"idColor":${color},"idUserImg":1}`;
+    const html = `{"imgDefault":${record("3023", 5)},"images":[${record("3023", 11)},${record("3023", 5)},${record("30230", 7)},${record(null, 0)}]}`;
     expect(extractColorIds(html, "3023")).toEqual(["5", "11"]);
   });
 });

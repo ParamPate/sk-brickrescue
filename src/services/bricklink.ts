@@ -110,7 +110,8 @@ function writeLocalCache(partId: string, ids: string[]) {
 export function extractColorIds(html: string, partId: string): string[] {
   const escaped = partId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const ids = new Set<string>();
-  for (const match of html.matchAll(new RegExp(`ItemImage/PN/(\\d+)/${escaped}\\.png`, "gi"))) ids.add(match[1]);
+  // The color images page embeds one catalog image record per color the part comes in.
+  for (const match of html.matchAll(new RegExp(`"strItemNoFull":"${escaped}","idColor":(\\d+)`, "gi"))) ids.add(match[1]);
   return [...ids].sort((a, b) => Number(a) - Number(b));
 }
 

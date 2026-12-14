@@ -6,7 +6,7 @@
     },
     {
       "source": "/api/bricklink-colors",
-      "destination": "https://www.bricklink.com/catalogColors.asp"
+      "destination": "https://www.bricklink.com/v3/catalog/item/color_images.page"
     }
   ],
   "headers": [
