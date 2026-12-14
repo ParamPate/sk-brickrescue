@@ -74,7 +74,7 @@ Get a free key at [rebrickable.com/api](https://rebrickable.com/api/). `.env.loc
 
 Choose **Verify set** in the header to check your scanned pieces against one set (the web version of the desktop Set Verification app).
 
-1. Type a set number (`40611` means `40611-1`) or part of a name, and pick it from the suggestions. Press <kbd>/</kbd> to jump to the search box.
+1. Scan the photos or folder for the set you want to check, then type that set's number or part of its name and pick it from the suggestions. A number without a suffix gets `-1` added, so `12345` means `12345-1`. Press <kbd>/</kbd> to jump to the search box.
 2. The part list comes from the Rebrickable API (minifigure parts included, spares left out) and is cached for a day. Without an API key, or offline, the local catalog is used.
 3. The report updates as you scan or change counts: **Missing**, **Extra** (more than the set needs), **Not in set** and **Complete**. Use **+ / −** on a line to fix a count, add a bag note to missing lines, and tick **Removed** on extra lines as you clear them off the table.
 4. **Possible substitutes** lists pieces you have that are a mold variation or an alternative of a part the set is short of, in the same colour (Rebrickable relationship types M and A, the same rule as the desktop app). Parts that only look alike, such as a round plate and a round tile, are never offered. Nothing counts until you accept it, and you can never use more pieces than you have or fill more than the set is missing.
