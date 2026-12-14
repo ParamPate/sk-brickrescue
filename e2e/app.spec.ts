@@ -230,3 +230,24 @@ test("Stop skips the pieces still waiting for identification", async ({ page }) 
   await expect(stop).toBeHidden({ timeout: 10_000 });
   await expect(page.getByRole("button", { name: "Retry failed" })).toBeVisible();
 });
+
+test("Enter approves the piece as soon as the review dialog opens", async ({ page }) => {
+  await mockBrickognize(page);
+  await page.goto("/");
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 100;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "red";
+    ctx.fillRect(0, 0, 100, 100);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator('.photo-scan input[type="file"]:not([webkitdirectory])')
+    .setInputFiles({ name: "brick.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
+
+  await page.getByRole("button", { name: "Review Brick 2 x 4" }).click();
+  const dialog = page.locator("dialog.review-dialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("Last piece approved");
+});
