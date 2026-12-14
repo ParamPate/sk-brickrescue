@@ -43,6 +43,11 @@ describe("parseBrickognizeResponse", () => {
     expect(recognition.candidates[0]).toMatchObject({ partId: "64179", colors: [{ name: "Black", colorId: "11" }] });
   });
 
+  it("uses query_id as the response ID when the response has no id", () => {
+    const { id: _, ...withoutId } = INTERNAL_RESPONSE;
+    expect(parseBrickognizeResponse(withoutId).responseId).toBe("qry-a1167747e5e74655");
+  });
+
   it("reads the public predict endpoint format", () => {
     const recognition = parseBrickognizeResponse({ listing_id: "abc", items: [{ id: "3001", name: "Brick 2 x 4", score: 0.9, img_url: "https://x/3001.png" }] });
     expect(recognition.candidates[0]).toMatchObject({ partId: "3001", score: 90, imageUrl: "https://x/3001.png", colors: [] });

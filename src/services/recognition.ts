@@ -93,7 +93,8 @@ export function parseBrickognizeResponse(data: unknown): Recognition {
     .filter((item) => (asString(item.id) || asString(bricklinkEntry(item.external_items)?.external_id)) && typeof item.name === "string")
     .map(parseCandidate);
   return {
-    responseId: asString(body.id) || asString(body.listing_id) || "Unknown",
+    // The internal endpoint stopped sending `id` in Dec 2026; query_id still names the response.
+    responseId: asString(body.id) || asString(body.listing_id) || asString(body.query_id) || "Unknown",
     queryId: asString(body.query_id),
     detectedItems: first ? detected.length : items.length ? 1 : 0,
     boundingBoxScore: box ? asScore(box.score) : null,
