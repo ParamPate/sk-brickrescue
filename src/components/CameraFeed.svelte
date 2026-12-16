@@ -2,16 +2,14 @@
   import type { ScannedColorInput } from "../services/types";
   import { loadColors, resolveColor } from "../services/catalog.svelte";
   import { buildRgbLookup, analyzeDominantColors, sameDominantColors, type RgbLookupEntry } from "../services/colorAnalyzer";
-  import { addPhoto, addPiece, batch } from "../services/batch.svelte";
-  import { estimateColor } from "../services/recognition";
-  import { canvasToBlob, detectPieces, estimateImageColor, fileStem, fileToCanvas } from "../services/imageTools";
+  import { addPiece, batch } from "../services/batch.svelte";
+  import { canvasToBlob, estimateImageColor } from "../services/imageTools";
+  import { scanPhotoFiles } from "../services/photoScan";
 
   const ANALYZE_INTERVAL_MS = 1500;
   const FLASH_DURATION_MS = 400;
   const SCAN_FEEDBACK_MS = 2500;
   const CROP_JPEG_QUALITY = 0.9;
-  const PREVIEW_JPEG_QUALITY = 0.85;
-  const IMAGE_FILE = /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i;
 
   let colorRgbLookup = $state<RgbLookupEntry[]>([]);
 
@@ -173,93 +171,17 @@
     return () => clearInterval(interval);
   });
 
-  // Split one photo into piece crops and queue them. Identification runs in the
-  // background (several pieces at once), so the next photo can be prepared
-  // immediately.
-  async function preparePhoto(file: File, lookup: RgbLookupEntry[]) {
-    const canvas = await fileToCanvas(file);
-    const { parts, width, height } = detectPieces(canvas);
-    const stem = fileStem(file.name);
-
-    if (parts.length === 0) {
-      // A close-up of one piece (or nothing separable): send the whole image.
-      const sample = document.createElement("canvas");
-      sample.width = 64;
-      sample.height = 64;
-      const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
-      sampleCtx?.drawImage(canvas, 0, 0, 64, 64);
-      if (sampleCtx) scannedColors = analyzeDominantColors(sampleCtx.getImageData(0, 0, 64, 64).data, lookup);
-      const blob = await canvasToBlob(canvas, CROP_JPEG_QUALITY);
-      addPiece({ image: `${stem}.jpg`, blob, fallbackColor: estimateImageColor(canvas) });
-      return;
-    }
-
-    const preview = canvasToBlob(canvas, PREVIEW_JPEG_QUALITY);
-    const photoId = addPhoto(file.name, await preview, parts.map((part) => ({
-      left: part.left / width * 100,
-      top: part.top / height * 100,
-      width: (part.right - part.left + 1) / width * 100,
-      height: (part.bottom - part.top + 1) / height * 100
-    })));
-    onSelectPhotoBox(null);
-
-    const pixels = new Uint8ClampedArray(parts.reduce((size, part) => size + part.pixels.length, 0));
-    let offset = 0;
-    for (const part of parts) {
-      pixels.set(part.pixels, offset);
-      offset += part.pixels.length;
-    }
-    scannedColors = analyzeDominantColors(pixels, lookup);
-
-    // Encode every crop in parallel (also avoids per-call throttling in background tabs),
-    // then queue them in photo order.
-    const xScale = canvas.width / width;
-    const yScale = canvas.height / height;
-    const crops = await Promise.all(parts.map((part) => {
-      const crop = document.createElement("canvas");
-      const cropCtx = crop.getContext("2d");
-      if (!cropCtx) throw new Error("Could not get 2D context for cropping pieces");
-      const left = Math.max(0, Math.floor((part.left - 5) * xScale));
-      const top = Math.max(0, Math.floor((part.top - 5) * yScale));
-      crop.width = Math.min(canvas.width, Math.ceil((part.right + 6) * xScale)) - left;
-      crop.height = Math.min(canvas.height, Math.ceil((part.bottom + 6) * yScale)) - top;
-      cropCtx.drawImage(canvas, left, top, crop.width, crop.height, 0, 0, crop.width, crop.height);
-      return canvasToBlob(crop, CROP_JPEG_QUALITY);
-    }));
-    for (const [index, part] of parts.entries()) {
-      addPiece({
-        image: `${stem}_piece${String(index + 1).padStart(2, "0")}.jpg`,
-        blob: crops[index],
-        photoId,
-        box: index + 1,
-        fallbackColor: estimateColor(part.pixels)
-      });
-    }
-  }
-
   async function scanFiles(files: File[]) {
-    const images = files.filter((file) => file.type.startsWith("image/") || IMAGE_FILE.test(file.name))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (!images.length) {
-      showScanFeedback("No JPEG or PNG images were selected.");
-      return;
-    }
     isCameraRequested = false;
     cameraError = null;
     scanFeedback = null;
-    const lookup = buildRgbLookup(await loadColors());
-    let failed = 0;
-    for (const [index, file] of images.entries()) {
-      preparing = images.length > 1 ? `Preparing photo ${index + 1} of ${images.length}…` : "Finding pieces…";
-      try {
-        await preparePhoto(file, lookup);
-      } catch (err) {
-        console.error(`Could not read ${file.name}:`, err);
-        failed++;
-      }
-    }
-    preparing = "";
-    if (failed) showScanFeedback(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
+    const { images, failed } = await scanPhotoFiles(files, {
+      onProgress: (message) => { preparing = message; },
+      onColors: (colors) => { scannedColors = colors; },
+      onPhotoAdded: () => onSelectPhotoBox(null)
+    });
+    if (!images) showScanFeedback("No JPEG or PNG images were selected.");
+    else if (failed) showScanFeedback(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
   }
 
   function onFilesChosen(event: Event) {

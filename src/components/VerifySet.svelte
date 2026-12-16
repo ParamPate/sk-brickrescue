@@ -3,15 +3,22 @@
   import PartImage from "./PartImage.svelte";
   import { addManualPiece, batch, removePieces } from "../services/batch.svelte";
   import { loadCatalogIndex, loadPartCategories, setImageUrl, type CatalogSetIndexEntry } from "../services/catalog.svelte";
-  import { askConfirm, showNotice } from "../services/confirm.svelte";
+  import { confirmPieceChange, preferences, setQuickEdits, showNotice } from "../services/confirm.svelte";
   import { downloadFile, timestamp } from "../services/exporters";
   import { hasApiKey, loadSetInventory, normalizeSetNum, SetNotFoundError, type SetInventory } from "../services/rebrickable";
+  import { scanPhotoFiles } from "../services/photoScan";
   import { buildReport, haveFromRecords, reportCsv, wantedListXml, type ReportRow, type RowStatus, type Variations } from "../services/verification";
 
   // Verify a set against the scanned pieces (the desktop Set Verification
   // workflow): the report recomputes instantly as pieces are scanned, counted
   // or substituted — there is no separate "Compare" step.
 
+  interface Props {
+    onReview?: (id: string, ids: string[]) => void; // open a scanned piece in the review window
+  }
+  let { onReview = () => {} }: Props = $props();
+
+  const STRIP_MAX = 12; // photos shown per line before "+N"
   const RECENT_KEY = "sk-verify-recent";
   const STATE_KEY = (setNum: string) => `sk-verify:${setNum}`;
   const MAX_SUGGESTIONS = 8;
@@ -92,6 +99,9 @@
   let remarks = $state<Record<string, string>>({});
   let removed = $state<Record<string, boolean>>({});
   let controller: AbortController | null = null;
+  // The set being fetched; the screen switches to it right away
+  let loadingSet = $state<string | null>(null);
+  let requestId = 0;
 
   let variations = $state<Variations>({});
   let variationsPromise: Promise<void> | null = null;
@@ -110,11 +120,14 @@
     query = setNum;
     controller?.abort();
     controller = new AbortController();
+    const request = ++requestId;
     loading = true;
+    loadingSet = setNum;
     error = "";
     loadVariations();
     try {
       const result = await loadSetInventory(setNum, { signal: controller.signal, refresh });
+      if (request !== requestId) return;
       inventory = result;
       const saved = readJson(STATE_KEY(result.setNum), { allocations: {}, remarks: {}, removed: {} });
       allocations = saved.allocations ?? {};
@@ -123,14 +136,18 @@
       recent = [result.setNum, ...recent.filter((entry) => entry !== result.setNum)].slice(0, 6);
       writeJson(RECENT_KEY, recent);
       writeJson("sk-verify-last", result.setNum);
-      filter = "Missing";
+      filter = "All";
     } catch (err) {
-      if ((err as Error)?.name === "AbortError") return;
+      if ((err as Error)?.name === "AbortError" || request !== requestId) return;
       error = err instanceof SetNotFoundError
         ? `Set ${setNum} was not found. Check the number (for example 40611 or 40611-1).`
         : "The set's part list could not be loaded. Check your connection and try again.";
     } finally {
-      loading = false;
+      // Only the latest request ends the loading state
+      if (request === requestId) {
+        loading = false;
+        loadingSet = null;
+      }
     }
   }
 
@@ -166,7 +183,7 @@
   let pendingIdentification = $derived(batch.records.filter((r) => r.status === "queued" || r.status === "processing").length);
 
   type Filter = RowStatus | "All";
-  let filter = $state<Filter>("Missing");
+  let filter = $state<Filter>("All");
   let rowSearch = $state("");
   const FILTERS: Filter[] = ["Missing", "Extra", "Not in set", "Complete", "All"];
 
@@ -227,6 +244,24 @@
     return items;
   });
 
+  let recordById = $derived(new Map(batch.records.map((record) => [record.id, record])));
+
+
+
+  // Scan photos from this screen: pieces are identified in the background and
+  // each one lands in its line as soon as Brickognize answers.
+  let scanInput = $state<HTMLInputElement>();
+  let scanProgress = $state("");
+  async function onScanChosen(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = "";
+    if (!files.length) return;
+    const { images, failed } = await scanPhotoFiles(files, { onProgress: (message) => { scanProgress = message; } });
+    if (!images) showNotice("No JPEG or PNG images were selected.");
+    else if (failed) showNotice(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
+  }
+
   let removalLeft = $derived(report ? report.rows.filter((row) => row.extra > 0 && !removed[row.key]).length : 0);
 
   // --- Actions ---
@@ -242,7 +277,7 @@
   async function removePiece(row: ReportRow) {
     const id = row.manualIds.at(-1) ?? row.recordIds.at(-1);
     if (!id) return;
-    if (!row.manualIds.length && !await askConfirm(`Remove one scanned ${row.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
+    if (!row.manualIds.length && !await confirmPieceChange(`Remove one scanned ${row.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
     removePieces([id]);
   }
 
@@ -271,7 +306,7 @@
   }
 </script>
 
-<section class="verify" aria-labelledby="verify-title">
+<section class="verify" class:quick={preferences.quickEdits} aria-labelledby="verify-title">
   <div class="verify-search-card">
     <h2 id="verify-title" class="panel-section-title">Verify a set</h2>
     <form class="verify-search" onsubmit={submitSearch} role="search">
@@ -310,11 +345,18 @@
     {#if error}<p class="review-error" role="alert">{error}</p>{/if}
   </div>
 
-  {#if loading && !inventory}
+  {#if loadingSet && loadingSet !== inventory?.setNum}
+    {@const known = sets[loadingSet]}
+    <div class="verify-summary verify-loading" role="status" aria-live="polite">
+      <PartImage src={known ? setImageUrl(loadingSet, known) : ""} alt="" wrapperClass="verify-set-img" imgClass="verify-set-img-el" iconSize={28} />
+      <div class="verify-set-info">
+        <span class="mono muted">{loadingSet}</span>
+        <h3>{known?.n ?? "Loading set…"}</h3>
+        <span class="muted"><span class="spinner" aria-hidden="true"></span> Loading the parts list{hasApiKey() ? " from Rebrickable" : ""}…</span>
+      </div>
+    </div>
     <div class="verify-skeleton" aria-hidden="true"></div>
-  {/if}
-
-  {#if inventory && report}
+  {:else if inventory && report}
     <div class="verify-summary" class:refreshing={loading}>
       <PartImage src={inventory.image} alt={inventory.name} wrapperClass="verify-set-img" imgClass="verify-set-img-el" iconSize={28} />
       <div class="verify-set-info">
@@ -326,9 +368,14 @@
       <div class="verify-progress">
         <div class="verify-progress-head"><strong>{percent}%</strong> <span>{report.foundPieces} of {report.requiredPieces} pieces</span></div>
         <div class="dig-progress-track"><div class="dig-progress-fill" class:complete={percent === 100} style:width="{percent}%"></div></div>
-        {#if pendingIdentification}<span class="muted">{pendingIdentification} piece{pendingIdentification === 1 ? "" : "s"} still being identified…</span>{/if}
+        {#if scanProgress || pendingIdentification}
+          <span class="muted" role="status"><span class="spinner" aria-hidden="true"></span>
+            {scanProgress || `Identifying ${pendingIdentification} piece${pendingIdentification === 1 ? "" : "s"}…`}</span>
+        {/if}
       </div>
       <div class="verify-exports">
+        <button type="button" class="btn primary" disabled={!!scanProgress} onclick={() => scanInput?.click()}>Scan photos</button>
+        <input bind:this={scanInput} type="file" accept="image/*" multiple hidden onchange={onScanChosen} />
         <button type="button" class="btn" onclick={exportCsv}>Report CSV</button>
         <button type="button" class="btn" onclick={exportXml} disabled={!report.missingPieces}>BrickLink wanted list</button>
       </div>
@@ -346,9 +393,13 @@
       {/each}
     </div>
 
-    {#if report.proposals.length}
-      <section class="verify-subs" aria-labelledby="subs-title">
-        <h3 id="subs-title">Possible substitutes <span class="muted">— same color, related part. Nothing counts until you accept it.</span></h3>
+    <section class="verify-subs" class:empty={!report.proposals.length} aria-labelledby="subs-title">
+      <h3 id="subs-title">Possible substitutes ({report.proposals.length})
+        <span class="muted">— a part you have that is a mold variation or alternative of a missing part, in the same color. Nothing counts until you accept it.</span></h3>
+      {#if !report.proposals.length}
+        <p class="muted">None right now. None of your surplus pieces is a mold variation or alternative of a part this set is still missing in the same color.
+          {#if report.counts["Not in set"]}A piece that is the right part in the wrong color is usually a color misread: open it from its row and fix the color.{/if}</p>
+      {:else}
         <ul>
           {#each report.proposals as proposal (proposal.key)}
             <li class="sub-card" class:accepted={proposal.allocated > 0}>
@@ -386,8 +437,8 @@
             </li>
           {/each}
         </ul>
-      </section>
-    {/if}
+      {/if}
+    </section>
 
     {#if (filter === "Extra" || filter === "Not in set") && removalLeft > 0}
       <p class="verify-hint">Take the surplus pieces off the table and tick them off: {removalLeft} line{removalLeft === 1 ? "" : "s"} left.</p>
@@ -399,6 +450,10 @@
         <select bind:value={sort}>
           {#each Object.entries(SORTS) as [value, label] (value)}<option {value}>{label}</option>{/each}
         </select>
+      </label>
+      <label class="quick-toggle" title="Add and remove pieces without confirmation pop-ups or animations">
+        <input type="checkbox" checked={preferences.quickEdits} onchange={(e) => setQuickEdits(e.currentTarget.checked)} />
+        No pop-ups
       </label>
       <span class="muted">{visibleRows.length} line{visibleRows.length === 1 ? "" : "s"}</span>
     </div>
@@ -431,10 +486,11 @@
               {/if}
             </div>
             <div class="verify-row-qty">
-              <span class="qty-need" title="Needed by the set">{row.required}</span>
               <div class="check-item-count" role="group" aria-label={`Pieces you have of ${row.name}`}>
                 <button type="button" class="btn-action" disabled={!row.recordIds.length} onclick={() => removePiece(row)} aria-label="One fewer">−</button>
-                <span title="You have">{row.have}</span>
+                <span class="verify-count" title={row.required ? `${row.have} found of ${row.required} needed` : `${row.have} found, not in this set`}>
+                  <strong>{row.have}</strong>{#if row.required}<span>/{row.required}</span>{/if}
+                </span>
                 <button type="button" class="btn-action" onclick={() => addPiece(row)} aria-label="One more">+</button>
               </div>
               <span class="status-chip">{row.status === "Missing" ? `−${row.missing}` : row.extra > 0 ? `+${row.extra}` : "✓"}</span>
@@ -443,6 +499,26 @@
                   <input type="checkbox" checked={!!removed[row.key]} onchange={(e) => { removed = { ...removed, [row.key]: e.currentTarget.checked }; persist(); }} />
                   Removed
                 </label>
+              {/if}
+            </div>
+            <div class="verify-strip" aria-label={`Scanned pieces for ${row.name}`}>
+              {#each row.pieceIds.slice(0, STRIP_MAX) as id (id)}
+                {@const piece = recordById.get(id)}
+                <button type="button" class="strip-thumb" class:no-photo={!piece?.cropUrl}
+                  title={piece?.manual ? "Added with + (no scan)" : piece?.cropUrl ? `${piece.image}: open to review` : `${piece?.image ?? "Piece"} (imported, no photo)`}
+                  onclick={() => onReview(id, row.pieceIds)}>
+                  {#if piece?.cropUrl}
+                    <img src={piece.cropUrl} alt={piece.image} decoding="async" />
+                  {:else}
+                    <span>{piece?.manual ? "Not scanned" : "No photo"}</span>
+                  {/if}
+                </button>
+              {/each}
+              {#if row.pieceIds.length > STRIP_MAX}
+                <button type="button" class="strip-more" onclick={() => onReview(row.pieceIds[STRIP_MAX], row.pieceIds)}>+{row.pieceIds.length - STRIP_MAX}</button>
+              {/if}
+              {#if !row.pieceIds.length}
+                <span class="strip-empty">No pieces scanned yet</span>
               {/if}
             </div>
           </li>

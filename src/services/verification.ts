@@ -42,6 +42,8 @@ export interface ReportRow {
   note: string;
   recordIds: string[];
   manualIds: string[];
+  // Scanned pieces counted on this line, substitutes included (for the photo strip)
+  pieceIds: string[];
 }
 
 export interface Proposal {
@@ -60,6 +62,7 @@ export interface Proposal {
   relType: "M" | "A";
   allocated: number; // accepted, after limits
   max: number; // most that can still be allocated here
+  pieceIds: string[]; // the scanned pieces used as substitutes
 }
 
 export interface Report {
@@ -140,7 +143,7 @@ export function buildReport(
         sourceQty: source.qty,
         targetPart, targetName: target.name, targetImage: target.image,
         targetShortage: shortage(targetKey),
-        relType, allocated: 0, max: 0
+        relType, allocated: 0, max: 0, pieceIds: []
       });
     }
   }
@@ -155,6 +158,8 @@ export function buildReport(
     const sourceLeft = proposal.sourceQty - (sourceUsed.get(sourceKey) ?? 0);
     const targetLeft = proposal.targetShortage - (targetFilled.get(targetKey) ?? 0);
     proposal.allocated = Math.max(0, Math.min(Math.floor(allocations[proposal.key] ?? 0), sourceLeft, targetLeft));
+    const usedBefore = sourceUsed.get(sourceKey) ?? 0;
+    proposal.pieceIds = (haveByKey.get(sourceKey)?.recordIds ?? []).slice(usedBefore, usedBefore + proposal.allocated);
     sourceUsed.set(sourceKey, (sourceUsed.get(sourceKey) ?? 0) + proposal.allocated);
     targetFilled.set(targetKey, (targetFilled.get(targetKey) ?? 0) + proposal.allocated);
   }
@@ -175,6 +180,8 @@ export function buildReport(
     const need = required.get(key);
     const got = haveByKey.get(key);
     const substitutedIn = targetFilled.get(key) ?? 0;
+    const usedElsewhere = new Set(proposals.filter((p) => lineKey(p.sourcePart, p.color) === key).flatMap((p) => p.pieceIds));
+    const substituteIds = proposals.filter((p) => lineKey(p.targetPart, p.color) === key).flatMap((p) => p.pieceIds);
     const have = (got?.qty ?? 0) - (sourceUsed.get(key) ?? 0) + substitutedIn;
     const req = need?.qty ?? 0;
     if (req === 0 && have === 0) continue; // a fully used substitute
@@ -211,7 +218,8 @@ export function buildReport(
       category: need?.category || categoryOf(part),
       note: notes.join(" · "),
       recordIds: got?.recordIds ?? [],
-      manualIds: got?.manualIds ?? []
+      manualIds: got?.manualIds ?? [],
+      pieceIds: [...(got?.recordIds ?? []).filter((id) => !usedElsewhere.has(id)), ...substituteIds]
     });
     counts[status]++;
     requiredPieces += req;

@@ -79,6 +79,14 @@ describe("buildReport", () => {
     expect(report.rows.find((r) => r.part === "15712")).toBeUndefined();
   });
 
+  it("moves the photos of accepted substitutes to the line they fill", () => {
+    const source = { ...have("15712", 0, 3), recordIds: ["a", "b", "c"] };
+    const target = { ...have("2555", 0, 1), recordIds: ["x"] };
+    const report = buildReport(inventory, [source, target], variations, { [proposalKey("15712", 0, "2555")]: 2 });
+    expect(report.rows.find((r) => r.part === "2555")!.pieceIds).toEqual(["x", "a", "b"]);
+    expect(report.rows.find((r) => r.part === "15712")!.pieceIds).toEqual(["c"]);
+  });
+
   it("does not propose anything when the target is already complete", () => {
     const report = buildReport(inventory, [have("2555", 0, 4), have("15712", 0, 2)], variations);
     expect(report.proposals).toEqual([]);

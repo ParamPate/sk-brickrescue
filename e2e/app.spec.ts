@@ -185,7 +185,8 @@ test("verify a set: search, load the part list and filter the live report", asyn
   await search.fill("40611");
   await search.press("Enter");
   await expect(page.locator(".verify-summary")).toContainText("Year of the Dragon", { timeout: 20_000 });
-  await expect(page.getByRole("tab", { name: /Missing/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: /^All/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".verify-strip").first()).toBeVisible();
   await expect(page.locator(".verify-row").first()).toBeVisible();
 
   // Counting a piece by hand updates the report immediately
