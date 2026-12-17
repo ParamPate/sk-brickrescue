@@ -2,14 +2,12 @@
   import type { ScannedColorInput } from "../services/types";
   import { loadColors, resolveColor } from "../services/catalog.svelte";
   import { buildRgbLookup, analyzeDominantColors, sameDominantColors, type RgbLookupEntry } from "../services/colorAnalyzer";
-  import { addPiece, batch } from "../services/batch.svelte";
-  import { canvasToBlob, estimateImageColor } from "../services/imageTools";
-  import { scanPhotoFiles } from "../services/photoScan";
+  import { batch, retryAllFailed } from "../services/batch.svelte";
+  import { prepareCanvas, scanPhotoFiles, stopScans, type ScanCallbacks } from "../services/photoScan";
 
   const ANALYZE_INTERVAL_MS = 1500;
   const FLASH_DURATION_MS = 400;
   const SCAN_FEEDBACK_MS = 2500;
-  const CROP_JPEG_QUALITY = 0.9;
 
   let colorRgbLookup = $state<RgbLookupEntry[]>([]);
 
@@ -171,17 +169,26 @@
     return () => clearInterval(interval);
   });
 
+  const scanCallbacks: ScanCallbacks = {
+    onProgress: (message) => { preparing = message; },
+    onColors: (colors) => { scannedColors = colors; },
+    onPhotoAdded: () => onSelectPhotoBox(null)
+  };
+
   async function scanFiles(files: File[]) {
     isCameraRequested = false;
     cameraError = null;
     scanFeedback = null;
-    const { images, failed } = await scanPhotoFiles(files, {
-      onProgress: (message) => { preparing = message; },
-      onColors: (colors) => { scannedColors = colors; },
-      onPhotoAdded: () => onSelectPhotoBox(null)
-    });
+    const { images, failed } = await scanPhotoFiles(files, scanCallbacks);
     if (!images) showScanFeedback("No JPEG or PNG images were selected.");
     else if (failed) showScanFeedback(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
+  }
+
+  let scanning = $derived(!!preparing || batch.records.some((r) => r.status === "queued" || r.status === "processing"));
+
+  function stopScan() {
+    const stopped = stopScans();
+    showScanFeedback(`Stopped. ${stopped} waiting piece${stopped === 1 ? "" : "s"} skipped; use Retry failed to resume.`);
   }
 
   function onFilesChosen(event: Event) {
@@ -215,14 +222,16 @@
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Could not get 2D context from canvas");
       ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-      const record = await addPiece({
-        image: `capture_${String(++captureCount).padStart(3, "0")}.jpg`,
-        blob: await canvasToBlob(canvas, CROP_JPEG_QUALITY),
-        fallbackColor: estimateImageColor(canvas)
-      });
-      if (record.status === "nomatch") showScanFeedback("No part recognized. Try a close-up of one brick.");
-      else if (record.status === "failed") showScanFeedback("Scan failed. Check your connection and try again.");
-      else if (record.row) showScanFeedback(`${record.row["Part Name"]} · ${record.row["LEGO Color"]}`);
+      // Same path as an uploaded photo: every separate piece in the frame is queued.
+      const found = await prepareCanvas(canvas, `capture_${String(++captureCount).padStart(3, "0")}.jpg`,
+        colorRgbLookup.length ? colorRgbLookup : buildRgbLookup(await loadColors()), scanCallbacks);
+      showScanFeedback(`Identifying ${found.length} piece${found.length === 1 ? "" : "s"}…`);
+      const records = await Promise.all(found);
+      const recognized = records.filter((r) => r.status === "done" && r.row);
+      if (records.every((r) => r.status === "failed")) showScanFeedback("Scan failed. Check your connection and try again.");
+      else if (!recognized.length) showScanFeedback("No part recognized. Try a close-up of one brick.");
+      else if (records.length === 1) showScanFeedback(`${recognized[0].row!["Part Name"]} · ${recognized[0].row!["LEGO Color"]}`);
+      else showScanFeedback(`Recognized ${recognized.length} of ${records.length} pieces.`);
     } catch (err) {
       console.error("Error during image capture:", err);
       showScanFeedback("Scan failed. Try again.");
@@ -262,6 +271,11 @@
       <button class="camera-button" onclick={() => { isCameraRequested = true; }}>Start Camera</button>
     {:else}
       <button class="camera-button" onclick={() => { isCameraRequested = false; }}>Stop Camera</button>
+    {/if}
+    {#if scanning}
+      <button class="camera-button stop-button" onclick={stopScan}>Stop</button>
+    {:else if batch.records.some((r) => r.status === "failed")}
+      <button class="camera-button" onclick={retryAllFailed}>Retry failed</button>
     {/if}
     <p>Select one or more photos. Spread pieces apart on a plain, light surface, or use close-ups of single pieces. Brickognize receives images of the pieces for identification.</p>
     {#if !streamActive}
@@ -413,6 +427,11 @@
 
   .photo-scan .activate-camera-btn {
     margin-top: 0;
+  }
+
+  .camera-button.stop-button {
+    color: #b42318;
+    border-color: #b42318;
   }
 
   .camera-button {

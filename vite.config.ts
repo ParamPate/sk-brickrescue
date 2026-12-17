@@ -19,7 +19,7 @@ const proxy: Record<string, ProxyOptions> = {
   '/api/bricklink-colors': {
     target: 'https://www.bricklink.com',
     changeOrigin: true,
-    rewrite: (path) => path.replace(/^\/api\/bricklink-colors/, '/catalogColors.asp'),
+    rewrite: (path) => path.replace(/^\/api\/bricklink-colors/, '/v3/catalog/item/color_images.page'),
     configure: (server) => server.on('proxyReq', (req) => {
       req.removeHeader('origin')
       req.setHeader('referer', 'https://www.bricklink.com/')

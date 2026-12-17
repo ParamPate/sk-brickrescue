@@ -55,10 +55,6 @@ export function clearCatalogCache() {
   setPartsShardPromises.clear();
 }
 
-export function isCatalogReady(): boolean {
-  return colors !== null;
-}
-
 // Strip printed/pattern/assembly/sub-part suffixes from a part number, keeping
 // the numeric base (with optional mold letter): "3001pr0002" -> "3001",
 // "3626cpr0001" -> "3626c", BrickLink's "39367pb01" -> "39367". IDs without a
@@ -153,19 +149,6 @@ export function loadCatalogIndex(): Promise<{ sets: Record<string, CatalogSetInd
   });
 
   return indexLoadPromise;
-}
-
-// Load the catalog metadata (database version etc., REQ-START-002).
-// Returns null when unavailable — callers keep their fallback label.
-export async function loadCatalogMeta(): Promise<{ version: string } | null> {
-  try {
-    const res = await fetch("/catalog/meta.json");
-    if (!res.ok) return null;
-    const meta = await res.json();
-    return typeof meta?.version === "string" ? meta : null;
-  } catch {
-    return null;
-  }
 }
 
 // FNV-1a hash into 512 shards. Must mirror scripts/generate-local-catalog.ts (shardKeyForSet).

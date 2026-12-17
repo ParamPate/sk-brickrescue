@@ -89,9 +89,9 @@ export function uniqueImageName(name: string): string {
 // --- Persistence ---
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
+// Throttle, not debounce: pieces settle faster than SAVE_DELAY_MS during a scan.
 export function scheduleSave() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, SAVE_DELAY_MS);
+  if (!saveTimer) saveTimer = setTimeout(save, SAVE_DELAY_MS);
 }
 
 function save() {
@@ -173,6 +173,14 @@ async function identify(id: string) {
     }
     const current = find(id);
     if (!current) return; // removed while identifying
+    if (!recognition.candidates.length && recognition.dropped) {
+      // Candidates came back but none parsed: the reply format changed, so this is not a "No match".
+      console.error("Unexpected Brickognize response:", recognition.raw);
+      current.status = "failed";
+      current.error = "Unexpected Brickognize response.";
+      settle(id);
+      return;
+    }
     rawResponses.set(id, recognition.raw);
     current.cached = !!saved;
     current.isNew = !saved;
@@ -251,6 +259,20 @@ export function retryPiece(id: string) {
   pump();
 }
 
+// Drop every piece still waiting; up to CONCURRENCY in-flight requests finish normally.
+// Stopped pieces are marked failed, so "Retry failed" resumes them.
+export function stopQueue(): number {
+  const stopped = queue.splice(0);
+  for (const id of stopped) {
+    const record = find(id);
+    if (!record) continue;
+    record.status = "failed";
+    record.error = "Stopped before identification.";
+    settle(id);
+  }
+  return stopped.length;
+}
+
 export function retryAllFailed() {
   for (const record of batch.records) if (record.status === "failed") retryPiece(record.id);
 }
@@ -303,6 +325,12 @@ export function removePieces(ids: string[]) {
     rawResponses.delete(id);
     fallbackColors.delete(id);
     idbDelete(`crop:${id}`);
+    const queued = queue.indexOf(id);
+    if (queued >= 0) queue.splice(queued, 1);
+    // Release anyone awaiting this piece (a camera tap waits for all its pieces).
+    const resolve = waiters.get(id);
+    waiters.delete(id);
+    if (record && resolve) resolve({ ...record, status: "failed" });
   }
   batch.records = batch.records.filter((record) => !remove.has(record.id));
   scheduleSave();
@@ -330,8 +358,6 @@ export function clearBatch() {
 }
 
 export const getRawResponse = (id: string) => rawResponses.get(id);
-export const getCropBlob = (id: string) => cropBlobs.get(id);
-export const getFallbackColor = (id: string) => fallbackColors.get(id) ?? null;
 
 // Batch counters (gui.py update_batch_summary).
 export function summarize(records: PieceRecord[]) {

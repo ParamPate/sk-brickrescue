@@ -1,4 +1,4 @@
-import { BL_COLORS, blColor, blColorByName, catalogUrl, referenceImageUrl, REVIEW_COLOR_IDS } from "./bricklink";
+import { blColor, blColorByName, catalogUrl, referenceImageUrl, REVIEW_COLOR_IDS } from "./bricklink";
 import { resolveColor } from "./catalog.svelte";
 
 // Port of the desktop app's recognition backend (part recognition/src/main.py).
@@ -37,6 +37,7 @@ export interface Recognition {
   detectedItems: number;
   boundingBoxScore: number | null;
   candidates: PartCandidate[];
+  dropped: number; // raw candidates discarded for missing fields (a sign the reply format changed)
   raw: unknown;
 }
 
@@ -87,14 +88,18 @@ export function parseBrickognizeResponse(data: unknown): Recognition {
   const first = detected[0];
   const box = first ? asArray(first.bounding_boxes)[0] : undefined;
   const items = first ? asArray(first.candidate_items) : asArray(body.items);
+  const candidates = items
+    // Brickognize dropped `id` from internal-search candidates in Dec 2026; the BrickLink entry carries the part number.
+    .filter((item) => (asString(item.id) || asString(bricklinkEntry(item.external_items)?.external_id)) && typeof item.name === "string")
+    .map(parseCandidate);
   return {
-    responseId: asString(body.id) || asString(body.listing_id) || "Unknown",
+    // The internal endpoint stopped sending `id` in Dec 2026; query_id still names the response.
+    responseId: asString(body.id) || asString(body.listing_id) || asString(body.query_id) || "Unknown",
     queryId: asString(body.query_id),
     detectedItems: first ? detected.length : items.length ? 1 : 0,
     boundingBoxScore: box ? asScore(box.score) : null,
-    candidates: items
-      .filter((item) => asString(item.id) && typeof item.name === "string")
-      .map(parseCandidate),
+    candidates,
+    dropped: items.length - candidates.length,
     raw: data
   };
 }
@@ -114,9 +119,10 @@ export async function recognizeImage(image: Blob, filename = "scan.jpg"): Promis
     const res = await post(PROXY_URL, image, filename);
     const isJson = res.headers.get("content-type")?.includes("json");
     if (res.ok && isJson) return parseBrickognizeResponse(await res.json());
-    // A JSON error came from Brickognize itself; 404/405/HTML means this host
-    // has no proxy, so switch to the public endpoint for the rest of the session.
-    if (isJson && res.status !== 404 && res.status !== 405) {
+    // Only a non-JSON 404/405 means this host has no proxy; then switch to the
+    // public endpoint for the rest of the session. Anything else (a 502 page,
+    // a JSON error) is a failed request the piece can retry.
+    if (isJson || (res.status !== 404 && res.status !== 405)) {
       throw new Error(`Brickognize returned HTTP ${res.status}`);
     }
     proxyUnavailable = true;
@@ -301,5 +307,3 @@ export function buildManualRow(image: string, partId: string, partName: string, 
     "Photo Box": ""
   });
 }
-
-export const ALL_BL_COLOR_IDS = BL_COLORS.map((color) => color.id);

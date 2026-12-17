@@ -36,9 +36,28 @@ describe("parseBrickognizeResponse", () => {
     expect(recognition.candidates[1].partId).toBe("3623");
   });
 
+  it("accepts candidates without an id (current internal endpoint)", () => {
+    const recognition = parseBrickognizeResponse({ detected_items: [{ candidate_items: [{ type: "part", name: "Technic, Liftarm, Modified Frame Thick 5 x 7 Open Center",
+      external_items: [{ catalog_name: "bricklink", external_id: "64179", name: "Technic, Liftarm, Modified Frame Thick 5 x 7 Open Center" }], score: 0.85,
+      candidate_colors: [{ name: "Black", external_colors: [{ catalog_name: "bricklink", external_id: "11", name: "Black" }], score: 0.74 }] }] }] });
+    expect(recognition.candidates[0]).toMatchObject({ partId: "64179", colors: [{ name: "Black", colorId: "11" }] });
+  });
+
+  it("uses query_id as the response ID when the response has no id", () => {
+    const { id: _, ...withoutId } = INTERNAL_RESPONSE;
+    expect(parseBrickognizeResponse(withoutId).responseId).toBe("qry-a1167747e5e74655");
+  });
+
   it("reads the public predict endpoint format", () => {
     const recognition = parseBrickognizeResponse({ listing_id: "abc", items: [{ id: "3001", name: "Brick 2 x 4", score: 0.9, img_url: "https://x/3001.png" }] });
     expect(recognition.candidates[0]).toMatchObject({ partId: "3001", score: 90, imageUrl: "https://x/3001.png", colors: [] });
+  });
+
+  it("counts candidates it could not parse", () => {
+    const recognition = parseBrickognizeResponse({ detected_items: [{ candidate_items: [{ type: "part", score: 0.9 }, { name: "Brick 2 x 4", score: 0.8 }] }] });
+    expect(recognition.candidates).toEqual([]);
+    expect(recognition.dropped).toBe(2);
+    expect(parseBrickognizeResponse(INTERNAL_RESPONSE).dropped).toBe(0);
   });
 
   it("tolerates garbage", () => {
@@ -158,8 +177,9 @@ describe("BrickLink helpers", () => {
     expect(blToRbColorId("99999")).toBe(-1);
   });
 
-  it("extracts color IDs from a catalog color page", () => {
-    const html = '<img src="//img.bricklink.com/ItemImage/PN/11/3023.png"><img src="/ItemImage/PN/5/3023.png?x"><img src="/ItemImage/PN/7/30230.png">';
+  it("extracts color IDs from a catalog color images page", () => {
+    const record = (part: string | null, color: number) => `{"idItem":530,"typeItem":"P","strItemNoFull":${part === null ? "null" : `"${part}"`},"idColor":${color},"idUserImg":1}`;
+    const html = `{"imgDefault":${record("3023", 5)},"images":[${record("3023", 11)},${record("3023", 5)},${record("30230", 7)},${record(null, 0)}]}`;
     expect(extractColorIds(html, "3023")).toEqual(["5", "11"]);
   });
 });

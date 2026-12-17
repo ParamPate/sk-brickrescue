@@ -41,9 +41,10 @@ test("tap-to-scan adds the recognized part to the Found Shelf and populates the 
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
 
-  // Recognized part lands on the Found Shelf with its catalogue name
-  await expect(page.locator(".found-item-card")).toHaveCount(1, { timeout: 10_000 });
-  await expect(page.locator(".found-item-name")).toHaveText("Brick 2 x 4");
+  // Recognized part lands on the Found Shelf with its catalogue name. A tap scans every piece
+  // in the fake frame; estimated colors can split them into more than one card.
+  await expect(page.locator(".found-item-card").first()).toBeVisible({ timeout: 10_000 });
+  for (const name of await page.locator(".found-item-name").allInnerTexts()) expect(name).toBe("Brick 2 x 4");
 
   // Set Radar shows at most the top 3 matches once the catalog index is loaded
   await expect(page.locator(".radar-set-card").first()).toBeVisible({ timeout: 20_000 });
@@ -92,7 +93,7 @@ test("New batch clears search progress", async ({ page }) => {
   await enterScanner(page);
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
-  await expect(page.locator(".found-item-card")).toHaveCount(1, { timeout: 10_000 });
+  await expect(page.locator(".found-item-card").first()).toBeVisible({ timeout: 10_000 });
 
   await page.getByRole("button", { name: "New batch" }).click();
   await page.getByRole("button", { name: "Discard and start new" }).click();
@@ -116,10 +117,14 @@ test("scanned bricks with long names never overflow the page horizontally (FIND-
   });
   await enterScanner(page);
 
-  for (let i = 1; i <= 4; i++) {
+  // A tap queues every piece the moving fake frame shows (sometimes just one), each answered with a new part.
+  const cards = page.locator(".found-item-card");
+  for (let tap = 0; tap < 8 && (await cards.count()) < 4; tap++) {
+    const before = await cards.count();
     await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
-    await expect(page.locator(".found-item-card")).toHaveCount(i, { timeout: 10_000 });
+    await expect.poll(() => cards.count(), { timeout: 10_000 }).toBeGreaterThan(before);
   }
+  expect(await cards.count()).toBeGreaterThanOrEqual(4);
 
   // The mobile frame must fit the viewport and the page must not scroll sideways,
   // even though the shelf itself scrolls horizontally internally.
@@ -194,4 +199,56 @@ test("verify a set: search, load the part list and filter the live report", asyn
   const before = await page.locator(".verify-tab.tab-missing strong").innerText();
   await firstRow.getByRole("button", { name: "One more" }).click();
   await expect(page.locator(".verify-tab.tab-missing strong")).not.toHaveText(before);
+});
+
+test("Stop skips the pieces still waiting for identification", async ({ page }) => {
+  // Slow Brickognize so most of the folder is still queued when Stop is pressed.
+  await page.route(BRICKOGNIZE, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.fulfill({ json: { items: [SCANNED_PART] } }).catch(() => {});
+  });
+  await page.goto("/");
+  // Six photos, each a white sheet with six separate colored pieces.
+  const photos = await page.evaluate(() => Array.from({ length: 6 }, () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 600;
+    canvas.height = 400;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 600, 400);
+    ctx.fillStyle = "#c91a09";
+    for (let i = 0; i < 6; i++) ctx.fillRect(40 + (i % 3) * 190, 60 + Math.floor(i / 3) * 180, 80, 60);
+    return canvas.toDataURL("image/png").split(",")[1];
+  }));
+  // Same scan path as Add Folder (Playwright needs a real directory for the folder input).
+  await page.locator('.photo-scan input[type="file"]:not([webkitdirectory])').setInputFiles(photos.map((data, i) => ({
+    name: `photo${i + 1}.png`, mimeType: "image/png", buffer: Buffer.from(data, "base64")
+  })));
+
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  await stop.click();
+  await expect(page.locator(".photo-scan [role=status]")).toContainText("Stopped.");
+  await expect(stop).toBeHidden({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Retry failed" })).toBeVisible();
+});
+
+test("Enter approves the piece as soon as the review dialog opens", async ({ page }) => {
+  await mockBrickognize(page);
+  await page.goto("/");
+  const image = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 100;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "red";
+    ctx.fillRect(0, 0, 100, 100);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await page.locator('.photo-scan input[type="file"]:not([webkitdirectory])')
+    .setInputFiles({ name: "brick.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
+
+  await page.getByRole("button", { name: "Review Brick 2 x 4" }).click();
+  const dialog = page.locator("dialog.review-dialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toContainText("Last piece approved");
 });

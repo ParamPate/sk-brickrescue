@@ -30,6 +30,8 @@
 
   $effect(() => {
     dialog?.showModal();
+    // showModal focuses the first button (Close), which would swallow Enter; Enter approves.
+    dialog?.focus();
   });
 
   // --- Color choice ---
@@ -194,7 +196,7 @@
   });
 </script>
 
-<dialog bind:this={dialog} class="review-dialog" aria-labelledby="review-title" onclose={onClose} onkeydown={onKeydown}>
+<dialog bind:this={dialog} class="review-dialog" tabindex="-1" aria-labelledby="review-title" onclose={onClose} onkeydown={onKeydown}>
   {#if record}
     <header class="review-header">
       <div>
