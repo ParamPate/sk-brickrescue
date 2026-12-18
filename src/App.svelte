@@ -2,7 +2,6 @@
   import CameraFeed from "./components/CameraFeed.svelte";
   import SetRadar from "./components/SetRadar.svelte";
   import DigMode from "./components/DigMode.svelte";
-  import PartImage from "./components/PartImage.svelte";
   import ResultsPanel from "./components/ResultsPanel.svelte";
   import ReviewDialog from "./components/ReviewDialog.svelte";
   import { fetchMatchSets } from "./services/api";
@@ -12,7 +11,7 @@
   import { askConfirm, confirmPieceChange, showNotice } from "./services/confirm.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import VerifySet from "./components/VerifySet.svelte";
-  import { blColorHex, blToRbColorId, blToRbPart, rbToBlColor, rbToBlPart, whenPartMapReady } from "./services/bricklink";
+  import { blToRbColorId, blToRbPart, rbToBlColor, rbToBlPart, whenPartMapReady } from "./services/bricklink";
   import { buildCsv, buildExcelReport, downloadFile, resultRows, timestamp } from "./services/exporters";
   import type { BrickPart, ChecklistPart, ScannedColorInput, MatchResult, PileItem } from "./services/types";
 
@@ -41,8 +40,8 @@
   let partMapLoaded = $state(false);
   whenPartMapReady().then(() => { partMapLoaded = true; });
 
-  // The shelf groups identified pieces by part and color. Each batch record is
-  // one physical piece, so the CSV row count always equals the shelf quantity.
+  // Identified pieces grouped by part and color (the pile set matching runs on). Each batch record is
+  // one physical piece, so the CSV row count always equals the group quantity.
   let foundParts = $derived.by(() => {
     void partMapLoaded;
     const groups = new Map<string, ShelfPart>();
@@ -70,7 +69,6 @@
     }
     return [...groups.values()].reverse();
   });
-  let totalPieces = $derived(foundParts.reduce((total, part) => total + part.quantity, 0));
   let selectedSetNum = $state<string | null>(null);
   let matchResults = $state<MatchResult[]>([]);
   let matchError = $state<boolean>(false);
@@ -177,22 +175,6 @@
     return changed;
   }
 
-  const increase = (part: ShelfPart) =>
-    addManualPiece(part.blPartId, part.name, part.blColorId, { part: part.part_num, color: part.color_id });
-
-  async function decrease(part: ShelfPart) {
-    const id = part.manualIds.at(-1) ?? part.recordIds.at(-1);
-    if (!id) return;
-    if (!part.manualIds.length && !await confirmPieceChange(`Remove one identified ${part.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
-    removePieces([id]);
-  }
-
-  async function removeGroup(part: ShelfPart) {
-    const identified = part.quantity - part.manualIds.length;
-    if (identified && !await confirmPieceChange(`Remove ${part.quantity} × ${part.name} and their recognition results from this batch?`, { confirmLabel: "Remove", danger: true })) return;
-    removePieces(part.recordIds);
-  }
-
   const openReview = (startId: string, ids: string[]) => { review = { ids: [...ids], startId }; };
 
   // --- NEW BATCH (gui.py Start New Batch) ---
@@ -275,71 +257,6 @@
           }}
         />
       {/key}
-
-      <!-- Found Parts Shelf -->
-      <div class="found-items-container">
-        <h2 class="panel-section-title">Scanned Bricks ({foundParts.length} unique · {totalPieces} total)</h2>
-        {#if foundParts.length > 0}
-          <div class="found-items-list">
-            {#each foundParts as part (partKey(part))}
-              {@const hex = blColorHex(part.blColorId)}
-              <div class="found-item-card">
-                <div class="found-item-main">
-                  <button class="inspect-part-btn" onclick={() => openReview(part.recordIds[0], part.recordIds)}
-                    aria-label={`Review ${part.name}`}>
-                    <PartImage
-                      src={part.imageUrl}
-                      alt={part.name}
-                      wrapperClass="found-item-img-container"
-                      imgClass="found-item-img"
-                      colorHex={hex}
-                      fallbackClass="found-item-color-dot"
-                    />
-                    <div class="found-item-info">
-                      <span class="found-item-name">{part.name}</span>
-                      <span class="found-item-meta">{part.blPartId}</span>
-                      <span class="found-item-meta found-item-color">
-                        <span class="color-dot" style:background-color={hex} aria-hidden="true"></span>
-                        {part.colorName}
-                      </span>
-                    </div>
-                  </button>
-                  {#if part.photoBoxes.length}
-                    <div class="photo-box-references" aria-label="Source photo boxes">
-                      {#each part.photoBoxes as box (box)}
-                        <button class="found-item-source" class:active={selectedPhotoBox === box}
-                          aria-pressed={selectedPhotoBox === box}
-                          onclick={() => {
-                            selectedPhotoBox = box;
-                            document.querySelector(".scanner-viewport")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                          }}>Photo #{box}</button>
-                      {/each}
-                    </div>
-                  {/if}
-                  <div class="part-quantity" role="group" aria-label={`Quantity for ${part.name}, ${part.colorName}`}>
-                    <button type="button" disabled={part.quantity === 1}
-                      onclick={() => decrease(part)} aria-label="Decrease quantity">−</button>
-                    <span aria-live="polite">{part.quantity}</span>
-                    <button type="button" onclick={() => increase(part)}
-                      aria-label="Increase quantity">+</button>
-                  </div>
-                </div>
-                <button
-                  class="remove-item-btn"
-                  onclick={() => removeGroup(part)}
-                  aria-label={`Remove ${part.name}`}
-                >
-                  ×
-                </button>
-              </div>
-            {/each}
-          </div>
-        {:else}
-          <div class="found-items-empty">
-            No bricks scanned yet. Scan a photo or tap the camera viewfinder.
-          </div>
-        {/if}
-      </div>
 
       <aside class="set-matches" aria-label="Set matches">
         {#if matchError}

@@ -35,16 +35,17 @@ test("opens the branded scanner directly with the camera off", async ({ page }) 
   await expect(page.locator("video.camera-video")).toBeHidden();
 });
 
-test("tap-to-scan adds the recognized part to the Found Shelf and populates the radar (REQ-RAD-003/004/005)", async ({ page }) => {
+test("tap-to-scan adds the recognized part to the scanned pieces and populates the radar (REQ-RAD-003/004/005)", async ({ page }) => {
   await mockBrickognize(page);
   await enterScanner(page);
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
 
-  // Recognized part lands on the Found Shelf with its catalogue name. A tap scans every piece
-  // in the fake frame; estimated colors can split them into more than one card.
-  await expect(page.locator(".found-item-card").first()).toBeVisible({ timeout: 10_000 });
-  for (const name of await page.locator(".found-item-name").allInnerTexts()) expect(name).toBe("Brick 2 x 4");
+  // Recognized part lands in the scanned pieces with its catalogue name. A tap scans every piece
+  // in the fake frame, so there may be more than one.
+  await page.locator(".scan-all-pieces > summary").click();
+  await expect(page.locator(".result-name").first()).toHaveText("Brick 2 x 4", { timeout: 10_000 });
+  for (const name of await page.locator(".result-name").allInnerTexts()) expect(name).toBe("Brick 2 x 4");
 
   // Set Radar shows at most the top 3 matches once the catalog index is loaded
   await expect(page.locator(".radar-set-card").first()).toBeVisible({ timeout: 20_000 });
@@ -57,7 +58,7 @@ test("failed recognition surfaces distinguishable HUD feedback (REQ-SYS-005)", a
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
   await expect(page.locator(".hud-hint")).toContainText("No part recognized", { timeout: 10_000 });
-  await expect(page.locator(".found-item-card")).toHaveCount(0);
+  await expect(page.locator(".result-name", { hasText: "Brick 2 x 4" })).toHaveCount(0);
 });
 
 test("excavation mode: counting pieces raises progress, un-counting lowers it, set stays open (REQ-RAD-006/007)", async ({ page }) => {
@@ -93,18 +94,17 @@ test("New batch clears search progress", async ({ page }) => {
   await enterScanner(page);
 
   await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
-  await expect(page.locator(".found-item-card").first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator(".scan-all-pieces > summary")).not.toContainText("(0)", { timeout: 10_000 });
 
   await page.getByRole("button", { name: "New batch" }).click();
   await page.getByRole("button", { name: "Discard and start new" }).click();
   await page.getByRole("button", { name: "Discard batch" }).click();
   await expect(page.getByRole("button", { name: "Start Camera" })).toBeVisible();
-  await expect(page.locator(".found-item-card")).toHaveCount(0);
-  await expect(page.locator(".found-items-empty")).toBeVisible();
+  await expect(page.locator(".scan-all-pieces > summary")).toContainText("All scanned pieces (0)");
 });
 
 test("scanned bricks with long names never overflow the page horizontally (FIND-047)", async ({ page }) => {
-  // Return a DIFFERENT part on each call so scans don't dedupe — fills the shelf past its width.
+  // Return a DIFFERENT part on each call so scans don't dedupe — fills the list with long names.
   let n = 0;
   await page.route(BRICKOGNIZE, (route) => {
     n += 1;
@@ -118,7 +118,8 @@ test("scanned bricks with long names never overflow the page horizontally (FIND-
   await enterScanner(page);
 
   // A tap queues every piece the moving fake frame shows (sometimes just one), each answered with a new part.
-  const cards = page.locator(".found-item-card");
+  await page.locator(".scan-all-pieces > summary").click();
+  const cards = page.locator(".result-name", { hasText: "Long Name" });
   for (let tap = 0; tap < 8 && (await cards.count()) < 4; tap++) {
     const before = await cards.count();
     await page.locator(".scanner-viewport").click({ position: { x: 150, y: 150 } });
@@ -126,8 +127,7 @@ test("scanned bricks with long names never overflow the page horizontally (FIND-
   }
   expect(await cards.count()).toBeGreaterThanOrEqual(4);
 
-  // The mobile frame must fit the viewport and the page must not scroll sideways,
-  // even though the shelf itself scrolls horizontally internally.
+  // The mobile frame must fit the viewport and the page must not scroll sideways.
   const { winW, docScrollW, appW } = await page.evaluate(() => ({
     winW: window.innerWidth,
     docScrollW: document.documentElement.scrollWidth,
@@ -168,7 +168,7 @@ test("photo scanning works with camera access denied", async ({ page }) => {
     buffer: Buffer.from(image, "base64")
   });
 
-  await expect(page.locator(".found-item-name")).toHaveText("Brick 2 x 4");
+  await expect(page.locator(".result-name")).toHaveText("Brick 2 x 4");
   await expect(page.locator(".color-bar")).toHaveCount(1);
   await expect(page.locator(".radar-set-card").first()).toBeVisible();
 });
@@ -246,7 +246,8 @@ test("Enter approves the piece as soon as the review dialog opens", async ({ pag
   await page.locator('.photo-scan input[type="file"]:not([webkitdirectory])')
     .setInputFiles({ name: "brick.png", mimeType: "image/png", buffer: Buffer.from(image, "base64") });
 
-  await page.getByRole("button", { name: "Review Brick 2 x 4" }).click();
+  await page.locator(".scan-all-pieces > summary").click();
+  await page.locator(".result-row", { hasText: "Brick 2 x 4" }).click();
   const dialog = page.locator("dialog.review-dialog");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Enter");
