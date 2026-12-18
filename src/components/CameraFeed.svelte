@@ -2,16 +2,12 @@
   import type { ScannedColorInput } from "../services/types";
   import { loadColors, resolveColor } from "../services/catalog.svelte";
   import { buildRgbLookup, analyzeDominantColors, sameDominantColors, type RgbLookupEntry } from "../services/colorAnalyzer";
-  import { addPhoto, addPiece, batch, stopQueue } from "../services/batch.svelte";
-  import { estimateColor } from "../services/recognition";
-  import { canvasToBlob, detectPieces, estimateImageColor, fileStem, fileToCanvas } from "../services/imageTools";
+  import { batch, retryAllFailed } from "../services/batch.svelte";
+  import { prepareCanvas, scanPhotoFiles, stopScans, type ScanCallbacks } from "../services/photoScan";
 
   const ANALYZE_INTERVAL_MS = 1500;
   const FLASH_DURATION_MS = 400;
   const SCAN_FEEDBACK_MS = 2500;
-  const CROP_JPEG_QUALITY = 0.9;
-  const PREVIEW_JPEG_QUALITY = 0.85;
-  const IMAGE_FILE = /\.(jpe?g|png|webp|heic|heif|bmp|gif)$/i;
 
   let colorRgbLookup = $state<RgbLookupEntry[]>([]);
 
@@ -41,7 +37,6 @@
   let cameraError = $state<string | null>(null);
   let isFrozen = $state<boolean>(false);
   let preparing = $state("");
-  let stopRequested = false;
   let showFlash = $state<boolean>(false);
   let tapPosition = $state<{ x: number; y: number } | null>(null);
   let activeStream = $state<MediaStream | null>(null);
@@ -174,100 +169,25 @@
     return () => clearInterval(interval);
   });
 
-  // Split one photo into piece crops and queue them. Identification runs in the
-  // background (several pieces at once), so the next photo can be prepared
-  // immediately.
-  // Returns the queued pieces; callers may await them, photo uploads don't so the next photo can start.
-  async function prepareCanvas(canvas: HTMLCanvasElement, name: string, lookup: RgbLookupEntry[]) {
-    const { parts, width, height } = detectPieces(canvas);
-    const stem = fileStem(name);
-
-    if (parts.length === 0) {
-      // A close-up of one piece (or nothing separable): send the whole image.
-      const sample = document.createElement("canvas");
-      sample.width = 64;
-      sample.height = 64;
-      const sampleCtx = sample.getContext("2d", { willReadFrequently: true });
-      sampleCtx?.drawImage(canvas, 0, 0, 64, 64);
-      if (sampleCtx) scannedColors = analyzeDominantColors(sampleCtx.getImageData(0, 0, 64, 64).data, lookup);
-      const blob = await canvasToBlob(canvas, CROP_JPEG_QUALITY);
-      return [addPiece({ image: `${stem}.jpg`, blob, fallbackColor: estimateImageColor(canvas) })];
-    }
-
-    const preview = canvasToBlob(canvas, PREVIEW_JPEG_QUALITY);
-    const photoId = addPhoto(name, await preview, parts.map((part) => ({
-      left: part.left / width * 100,
-      top: part.top / height * 100,
-      width: (part.right - part.left + 1) / width * 100,
-      height: (part.bottom - part.top + 1) / height * 100
-    })));
-    onSelectPhotoBox(null);
-
-    const pixels = new Uint8ClampedArray(parts.reduce((size, part) => size + part.pixels.length, 0));
-    let offset = 0;
-    for (const part of parts) {
-      pixels.set(part.pixels, offset);
-      offset += part.pixels.length;
-    }
-    scannedColors = analyzeDominantColors(pixels, lookup);
-
-    // Encode every crop in parallel (also avoids per-call throttling in background tabs),
-    // then queue them in photo order.
-    const xScale = canvas.width / width;
-    const yScale = canvas.height / height;
-    const crops = await Promise.all(parts.map((part) => {
-      const crop = document.createElement("canvas");
-      const cropCtx = crop.getContext("2d");
-      if (!cropCtx) throw new Error("Could not get 2D context for cropping pieces");
-      const left = Math.max(0, Math.floor((part.left - 5) * xScale));
-      const top = Math.max(0, Math.floor((part.top - 5) * yScale));
-      crop.width = Math.min(canvas.width, Math.ceil((part.right + 6) * xScale)) - left;
-      crop.height = Math.min(canvas.height, Math.ceil((part.bottom + 6) * yScale)) - top;
-      cropCtx.drawImage(canvas, left, top, crop.width, crop.height, 0, 0, crop.width, crop.height);
-      return canvasToBlob(crop, CROP_JPEG_QUALITY);
-    }));
-    return parts.map((part, index) =>
-      addPiece({
-        image: `${stem}_piece${String(index + 1).padStart(2, "0")}.jpg`,
-        blob: crops[index],
-        photoId,
-        box: index + 1,
-        fallbackColor: estimateColor(part.pixels)
-      }));
-  }
+  const scanCallbacks: ScanCallbacks = {
+    onProgress: (message) => { preparing = message; },
+    onColors: (colors) => { scannedColors = colors; },
+    onPhotoAdded: () => onSelectPhotoBox(null)
+  };
 
   async function scanFiles(files: File[]) {
-    const images = files.filter((file) => file.type.startsWith("image/") || IMAGE_FILE.test(file.name))
-      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    if (!images.length) {
-      showScanFeedback("No JPEG or PNG images were selected.");
-      return;
-    }
     isCameraRequested = false;
     cameraError = null;
     scanFeedback = null;
-    const lookup = buildRgbLookup(await loadColors());
-    let failed = 0;
-    stopRequested = false;
-    for (const [index, file] of images.entries()) {
-      if (stopRequested) break;
-      preparing = images.length > 1 ? `Preparing photo ${index + 1} of ${images.length}…` : "Finding pieces…";
-      try {
-        await prepareCanvas(await fileToCanvas(file), file.name, lookup);
-      } catch (err) {
-        console.error(`Could not read ${file.name}:`, err);
-        failed++;
-      }
-    }
-    preparing = "";
-    if (failed) showScanFeedback(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
+    const { images, failed } = await scanPhotoFiles(files, scanCallbacks);
+    if (!images) showScanFeedback("No JPEG or PNG images were selected.");
+    else if (failed) showScanFeedback(`${failed} file${failed === 1 ? "" : "s"} could not be read. Try JPEG or PNG.`);
   }
 
   let scanning = $derived(!!preparing || batch.records.some((r) => r.status === "queued" || r.status === "processing"));
 
   function stopScan() {
-    stopRequested = true;
-    const stopped = stopQueue();
+    const stopped = stopScans();
     showScanFeedback(`Stopped. ${stopped} waiting piece${stopped === 1 ? "" : "s"} skipped; use Retry failed to resume.`);
   }
 
@@ -304,7 +224,7 @@
       ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
       // Same path as an uploaded photo: every separate piece in the frame is queued.
       const found = await prepareCanvas(canvas, `capture_${String(++captureCount).padStart(3, "0")}.jpg`,
-        colorRgbLookup.length ? colorRgbLookup : buildRgbLookup(await loadColors()));
+        colorRgbLookup.length ? colorRgbLookup : buildRgbLookup(await loadColors()), scanCallbacks);
       showScanFeedback(`Identifying ${found.length} piece${found.length === 1 ? "" : "s"}…`);
       const records = await Promise.all(found);
       const recognized = records.filter((r) => r.status === "done" && r.row);
@@ -354,6 +274,8 @@
     {/if}
     {#if scanning}
       <button class="camera-button stop-button" onclick={stopScan}>Stop</button>
+    {:else if batch.records.some((r) => r.status === "failed")}
+      <button class="camera-button" onclick={retryAllFailed}>Retry failed</button>
     {/if}
     <p>Select one or more photos. Spread pieces apart on a plain, light surface, or use close-ups of single pieces. Brickognize receives images of the pieces for identification.</p>
     {#if !streamActive}

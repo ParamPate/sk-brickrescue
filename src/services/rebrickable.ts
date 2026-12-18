@@ -74,11 +74,17 @@ type ApiPart = {
 };
 
 async function fetchFromApi(setNum: string, signal?: AbortSignal): Promise<SetInventory> {
-  const [details, categories] = await Promise.all([apiGet(`${API_BASE}/sets/${encodeURIComponent(setNum)}/`, signal), loadPartCategories()]);
+  // Set details and the first page of parts are requested together (most sets
+  // fit on one page), instead of one after the other.
+  const base = `${API_BASE}/sets/${encodeURIComponent(setNum)}`;
+  const [details, categories, firstPage] = await Promise.all([
+    apiGet(`${base}/`, signal),
+    loadPartCategories(),
+    apiGet(`${base}/parts/?page_size=1000&inc_minifig_parts=1`, signal)
+  ]);
   const lines = new Map<string, SetLine>();
-  let next: string | null = `${API_BASE}/sets/${encodeURIComponent(setNum)}/parts/?page_size=1000&inc_minifig_parts=1`;
-  while (next) {
-    const page = await apiGet(next, signal);
+  let page: Record<string, unknown> | null = firstPage;
+  while (page) {
     for (const item of (page.results as ApiPart[]) ?? []) {
       if (item.is_spare || !item.part?.part_num || item.color?.id === undefined) continue;
       const key = `${item.part.part_num}|${item.color.id}`;
@@ -100,7 +106,7 @@ async function fetchFromApi(setNum: string, signal?: AbortSignal): Promise<SetIn
         category: categories.names[item.part.part_cat_id ?? -1] ?? ""
       });
     }
-    next = typeof page.next === "string" ? page.next : null;
+    page = typeof page.next === "string" ? await apiGet(page.next, signal) : null;
   }
   return {
     setNum,

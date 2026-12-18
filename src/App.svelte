@@ -9,7 +9,7 @@
   import { canonicalPart, loadCatalogIndex, moldGroup } from "./services/catalog.svelte";
   import { addManualPiece, batch, clearBatch, getRawResponse, removePieces, scheduleSave } from "./services/batch.svelte";
   import { saveColorReview } from "./services/reviews";
-  import { askConfirm, showNotice } from "./services/confirm.svelte";
+  import { askConfirm, confirmPieceChange, showNotice } from "./services/confirm.svelte";
   import ConfirmDialog from "./components/ConfirmDialog.svelte";
   import VerifySet from "./components/VerifySet.svelte";
   import { blColorHex, blToRbColorId, blToRbPart, rbToBlColor, rbToBlPart, whenPartMapReady } from "./services/bricklink";
@@ -144,7 +144,7 @@
     const manual = candidates.find((entry) => entry.manualIds.length);
     const id = manual?.manualIds.at(-1) ?? candidates[0]?.recordIds.at(-1);
     if (!id) return;
-    if (!manual && !await askConfirm(`Remove one identified ${part.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
+    if (!manual && !await confirmPieceChange(`Remove one identified ${part.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
     removePieces([id]);
   };
 
@@ -183,13 +183,13 @@
   async function decrease(part: ShelfPart) {
     const id = part.manualIds.at(-1) ?? part.recordIds.at(-1);
     if (!id) return;
-    if (!part.manualIds.length && !await askConfirm(`Remove one identified ${part.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
+    if (!part.manualIds.length && !await confirmPieceChange(`Remove one identified ${part.name} and its recognition result?`, { confirmLabel: "Remove", danger: true })) return;
     removePieces([id]);
   }
 
   async function removeGroup(part: ShelfPart) {
     const identified = part.quantity - part.manualIds.length;
-    if (identified && !await askConfirm(`Remove ${part.quantity} × ${part.name} and their recognition results from this batch?`, { confirmLabel: "Remove", danger: true })) return;
+    if (identified && !await confirmPieceChange(`Remove ${part.quantity} × ${part.name} and their recognition results from this batch?`, { confirmLabel: "Remove", danger: true })) return;
     removePieces(part.recordIds);
   }
 
@@ -260,7 +260,7 @@
 
     {#if view === "verify"}
       <main class="verify-page">
-        <VerifySet />
+        <VerifySet onReview={openReview} />
       </main>
     {:else}
     <main class="scan-dashboard">
@@ -356,7 +356,17 @@
         />
       </aside>
 
-      <ResultsPanel onOpen={openReview} onNewBatch={handleNewBatch} />
+      <div class="scan-verify">
+        <VerifySet onReview={openReview} />
+      </div>
+
+      <details class="scan-all-pieces">
+        <summary>
+          <span class="panel-section-title">All scanned pieces ({batch.records.length})</span>
+          <span class="muted">Recognition CSV / Excel export, CSV import and filters</span>
+        </summary>
+        <ResultsPanel onOpen={openReview} onNewBatch={handleNewBatch} />
+      </details>
     </main>
     {/if}
 

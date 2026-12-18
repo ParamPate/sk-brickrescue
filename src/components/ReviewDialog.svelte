@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import CameraCapture from "./CameraCapture.svelte";
-  import { askConfirm } from "../services/confirm.svelte";
+  import { confirmPieceChange } from "../services/confirm.svelte";
   import { batch, removePieces, retryPiece, scheduleSave } from "../services/batch.svelte";
   import { BL_COLORS, blColor, blColorHex, getPartColorOptions, referenceImageUrl, type ColorSource } from "../services/bricklink";
   import { buildResultRow, recognizeImage, type PartCandidate, type ResultRow } from "../services/recognition";
@@ -112,7 +112,7 @@
 
   async function deletePiece() {
     if (!record) return;
-    if (!await askConfirm(`Remove ${record.image} and its recognition result from this batch?`, { confirmLabel: "Delete", danger: true })) return;
+    if (!await confirmPieceChange(`Remove ${record.image} and its recognition result from this batch?`, { confirmLabel: "Delete", danger: true })) return;
     if (!record) return;
     const removed = record.id;
     const next = ids[position + 1] ?? ids[position - 1];
